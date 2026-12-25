@@ -146,6 +146,10 @@ dialog::backdrop{background:rgb(10 14 18 / .45)}
 .mloc label{display:block;min-width:0;font-size:13px;color:var(--muted)}
 .mloc .txt{margin-top:3px;color:var(--text)}
 .mloc .mxn{height:20px;margin:0;padding:0;border:0;border-bottom:1px dashed var(--rule);border-radius:0;background:none;font-size:13px;color:var(--muted)}
+.fname{display:block;font-size:13px;color:var(--muted)}
+.fname span{display:flex;align-items:center;gap:8px;margin-top:3px}
+.fname .txt{flex:1;min-width:0;color:var(--text)}
+.fname b{font-family:var(--f-num);font-size:15px;color:var(--text)}
 #shBar{width:100%;height:8px;accent-color:var(--accent)}
 .btn:disabled{opacity:.45}
 #msList .xinfo b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -433,6 +437,7 @@ textarea{width:100%;height:200px;border:1px solid var(--rule);border-radius:8px;
       <label><input type="radio" name="shf" value="json"><span><b>掌上製圖專案檔</b><small>包含照片與錄音，對方用掌上製圖開啟後可繼續編輯。</small></span></label>
     </div>
     <div class="field" id="shArea"><label for="shView">範圍</label><select id="shView" style="width:160px"><option value="all">整張圖</option><option value="view">目前畫面</option></select></div>
+    <label class="fname" for="shName">檔案名稱<span><input class="txt" id="shName" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" maxlength="80"><b id="shExt">.pdf</b></span></label>
     <div class="grid2" id="shBtns"></div>
     <progress id="shBar" hidden></progress>
     <p class="note" id="shNote" role="status"></p>
@@ -3237,7 +3242,7 @@ function openMemos(){ if($('#dMenu').open) $('#dMenu').close(); const box=$('#ms
     B('開啟',()=>{ $('#dMemos').close(); openMemo(e.id); }); box.appendChild(row); }
   const m=MS(); $('#msPhoto').value=m.photo; $('#msVoice').value=m.voice; $('#msQ').value=String(m.q); $('#msPdf').hidden=!L.length; $('#dMemos').showModal(); prePdf(); }
 $('#msPhoto').addEventListener('change',e=>setMS({photo:e.target.value})); $('#msVoice').addEventListener('change',e=>setMS({voice:e.target.value})); $('#msQ').addEventListener('change',e=>setMS({q:+e.target.value}));
-$('#msPdf').addEventListener('click',()=>{ $('#dMemos').close(); const L=memosOut(); if(!L.length) return toast('備忘所在的圖層已關閉，請先開啟圖層'); openShare((onp,job)=>memoPdf(L,docName()+'-現場備忘.pdf',onp,job),`${L.length} 則備忘，每則都有圖面、位置與照片`); });
+$('#msPdf').addEventListener('click',()=>{ $('#dMemos').close(); const L=memosOut(); if(!L.length) return toast('備忘所在的圖層已關閉，請先開啟圖層'); openShare((onp,job)=>memoPdf(L,docName()+'-現場備忘.pdf',onp,job),`${L.length} 則備忘，每則都有圖面、位置與照片`,docName()+'-現場備忘.pdf'); });
 $('#mMemos').addEventListener('click',openMemos);
 
 /* ---------- 分享與存檔 ---------- */
@@ -3378,19 +3383,26 @@ const shBusy=(on,t)=>{ for(const b of $('#shBtns').children) b.disabled=on; cons
 async function shPrep(k){
   const job=SHJOB={stop:false}, live=()=>SHJOB===job&&!job.stop, t0=performance.now(); shBusy(true,'正在準備檔案…'); await new Promise(r=>setTimeout(r,30));
   const onp=(i,n)=>{ if(!live()) return; const p=$('#shBar'); p.max=n+1; p.value=i+.3; $('#shNote').textContent=i<n?`正在整理第 ${i+1}／${n} 則備忘…`:'正在整合成 PDF…'; };
-  try{ const f=SHGET?await SHGET(onp,job):await buildFile(...k.split('|'),onp,job); if(!live()) return null; f._k=k; READY=f; SHJOB=null; shBusy(false,`${SHTXT?SHTXT+'。':''}檔案已備妥（${mb(f.size)}）`); f._ms=performance.now()-t0; return f; }
+  try{ const f=SHGET?await SHGET(onp,job):await buildFile(...k.split('|'),onp,job); if(!live()) return null; f._k=k; READY=f; SHJOB=null; if(SHGET&&!SHDEF) shNameSet(f.name); shBusy(false,`${SHTXT?SHTXT+'。':''}檔案已備妥（${mb(f.size)}）`); f._ms=performance.now()-t0; return f; }
   catch(err){ if(live()){ SHJOB=null; shBusy(false,'無法準備檔案：'+(err&&err.message||err)); } return null; }
 }
+/* 檔案名稱：可自行修改，改名不必重做檔案；留白就用預設名稱。同一份內容改過的名稱，在 App 關閉前都會記得 */
+let SHDEF=''; const SHNAMES=new Map();
+const cleanName=t=>[...String(t||'').normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'_')].slice(0,80).join('').replace(/^[\s.]+|[\s.]+$/g,'');
+const shExtOf=n=>(/\.[a-z0-9]{1,5}$/i.exec(n)||[''])[0];
+function shNameSet(full){ const x=shExtOf(full); SHDEF=cleanName(full.slice(0,full.length-x.length))||'圖面'; $('#shExt').textContent=x; $('#shName').placeholder=SHDEF; $('#shName').value=SHNAMES.get(SHDEF)||SHDEF; }
+function shNamed(f){ const x=shExtOf(f.name); let n=$('#shName').value.trim(); if(x&&n.toLowerCase().endsWith(x.toLowerCase())) n=n.slice(0,-x.length); n=cleanName(n)||SHDEF; if(n===SHDEF) SHNAMES.delete(SHDEF); else SHNAMES.set(SHDEF,n); $('#shName').value=n; return new File([f],n+x,{type:f.type}); }
+$('#shName').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); e.target.blur(); } });
 async function doShare(kind){
   if(SHJOB) return; const k=SHGET?'x':document.querySelector('input[name=shf]:checked').value+'|'+$('#shView').value;
   let f=READY&&READY._k===k?READY:null; if(!f){ READY=null; f=await shPrep(k); } if(!f) return;
-  const job=SHJOB={stop:false}; try{ if(kind==='save') await saveFile(f); else if(!await shareFile(f,kind)) $('#shNote').textContent='檔案已準備好，請再按一次「分享」。'; }
+  const job=SHJOB={stop:false}; try{ const nf=shNamed(f); if(kind==='save') await saveFile(nf); else if(!await shareFile(nf,kind)) $('#shNote').textContent='檔案已準備好，請再按一次「分享」。'; }
   catch(err){ $('#shNote').textContent='無法分享：'+(err&&err.message||err); }
   finally{ if(SHJOB===job) SHJOB=null; if(!job.stop) READY=f; }
 }
 $('#dShare').addEventListener('close',()=>{ if(SHJOB) SHJOB.stop=true; SHJOB=null; READY=null; });
-function openShare(get,name){
-  if($('#dMenu').open) $('#dMenu').close(); SHGET=typeof get==='function'?get:null; SHTXT=SHGET?name:''; READY=null; SHJOB=null; $('#shNote').textContent=SHTXT; $('#shBar').hidden=true;
+function openShare(get,name,file){
+  if($('#dMenu').open) $('#dMenu').close(); SHGET=typeof get==='function'?get:null; SHTXT=SHGET?name:''; READY=null; SHJOB=null; SHDEF=''; $('#shName').value=''; $('#shName').placeholder=''; $('#shExt').textContent=''; if(file) shNameSet(file); $('#shNote').textContent=SHTXT; $('#shBar').hidden=true;
   $('#shFmt').hidden=$('#shArea').hidden=!!SHGET; const np=memosOut().length;
   $('#shPdfNote').textContent='對方不用裝 CAD 就能看。'+(np?`後面會附上 ${np} 則現場備忘（圖面、位置與照片）。`:''); shArea();
   const bx=$('#shBtns'); bx.innerHTML=''; const B=(t,k,c)=>{ const b=document.createElement('button'); b.className='btn '+(c||''); b.textContent=t; b.addEventListener('click',()=>doShare(k)); bx.appendChild(b); };
@@ -3398,11 +3410,12 @@ function openShare(get,name){
   B('儲存檔案','save'); if(!$('#dShare').open) $('#dShare').showModal(); if(SHGET) shPrep('x');
 }
 function shArea(){ const v=document.querySelector('input[name=shf]:checked').value; $('#shArea').hidden=!!SHGET||!['pdf','png'].includes(v);
+  if(!SHGET){ const old=SHDEF&&$('#shName').value.trim(); shNameSet(docName()+'.'+v); if(old) $('#shName').value=old; }
   if(!SHGET) $('#shNote').textContent=(v==='dxf'||v==='json')&&XS.ents.length>XLIMIT?`底圖有 ${XS.ents.length.toLocaleString()} 個物件，超過手機能輸出的量，這個格式只包含你畫的物件與備忘。`:''; }
 $('#shFmt').addEventListener('change',shArea);
 $('#mShare').addEventListener('click',()=>openShare());
 function shareAtt(e,it){ openShare(async()=>{ const a=await attGet(it.id); if(!a) throw new Error('檔案不在這台裝置上'); return new File([a.buf],`${docName()}-備忘${e.no||''}`+(it.k==='photo'?'.jpg':/mp4/.test(a.mime)?'.m4a':'.webm'),{type:a.mime.split(';')[0]}); },it.k==='photo'?'分享這張照片':'分享這段錄音'); }
-function shareMemo(e){ if(!e) return; const v=memoHas(e,'voice'); openShare((onp,job)=>memoPdf([e],`${docName()}-備忘${e.no||''}.pdf`,onp,job),'內容：圖面、備忘位置與照片'+(v?'。錄音放不進 PDF，請用錄音旁的「分享錄音」另外傳送':'')); }
+function shareMemo(e){ if(!e) return; const v=memoHas(e,'voice'); openShare((onp,job)=>memoPdf([e],`${docName()}-備忘${e.no||''}.pdf`,onp,job),'內容：圖面、備忘位置與照片'+(v?'。錄音放不進 PDF，請用錄音旁的「分享錄音」另外傳送':''),`${docName()}-備忘${e.no||''}.pdf`); }
 
 /* ---------- 雲端硬碟 ----------
    Google Drive／Dropbox／OneDrive：用使用者自己申請的「用戶端 ID」登入（公開識別碼，不需要也不要填密鑰）。
