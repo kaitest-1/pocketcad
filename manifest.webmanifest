@@ -1,7 +1,7 @@
 {
   "name": "掌上製圖",
   "short_name": "掌上製圖",
-  "description": "手機用的 2D 製圖程式，可開啟 DWG／DXF、外部參考，離線使用",
+  "description": "手機用的製圖程式，可開啟 DWG／DXF、檢視 STEP／IGES／IFC，現場拍照錄音，離線使用",
   "lang": "zh-Hant",
   "start_url": "./index.html",
   "scope": "./",

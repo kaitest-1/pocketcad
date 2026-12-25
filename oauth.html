@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>掌上製圖登入</title>
+<style>body{font-family:system-ui,sans-serif;background:#1d242a;color:#e2e8ec;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:90vh;gap:18px;padding:24px;text-align:center;line-height:1.6}a{background:#ee9b47;color:#1d1206;padding:14px 24px;border-radius:12px;font-weight:700;text-decoration:none}[hidden]{display:none}</style></head>
+<body><p id="m">正在回到掌上製圖…</p><a id="b" hidden>回到掌上製圖</a>
+<script>
+/* 只負責把登入結果轉交給掌上製圖，不傳送到任何伺服器 */
+(function(){
+  var d=[location.search.slice(1),location.hash.slice(1)].filter(Boolean).join('&'), s=new URLSearchParams(d).get('state')||'';
+  history.replaceState(null,'',location.pathname);
+  var m=document.getElementById('m'), b=document.getElementById('b');
+  if(/^a\./.test(s)){ var u='intent://oauth?d='+encodeURIComponent(d)+'#Intent;scheme=pocketcad;package=tw.pocketcad.app;end'; b.href=u; b.hidden=false; m.textContent='登入完成，請回到掌上製圖。'; location.href=u; }
+  else if(/^w\./.test(s)){ try{ localStorage.setItem('pocketcad.oauth',d); location.replace('./index.html'); }catch(e){ m.textContent='這個瀏覽器不允許儲存資料，無法完成登入。'; } }
+  else m.textContent='這個頁面只用來接收雲端硬碟的登入結果。';
+})();
+</script></body></html>
