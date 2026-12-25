@@ -1844,6 +1844,29 @@ const tick=()=>new Promise(r=>setTimeout(r,30));
 let progressCb=null;
 const progress=s=>{ if(progressCb) progressCb(s); };
 const pxy=p=>[p&&+p.x||0,p&&+p.y||0];
+/* DWG 多線：每條元素線的轉角點＝頂點＋斜接方向×偏移量；參數第 2 個起是沿線「顯示、斷開」交替的距離（多線編輯切斷過的部分不畫） */
+function dwgMline(e){
+  const V=e.vertices||[], n=V.length, closed=((e.flags||0)&2)!==0, out=[]; if(n<2) return out;
+  const ne=Math.max(0,...V.map(v=>(v.lines||[]).length)), off=(v,k)=>{ const l=(v.lines||[])[k], p=l&&l.segmentParams; return p&&p.length?p[0]:null; };
+  const at=(v,o)=>[v.vertex.x+v.miterDirection.x*o,v.vertex.y+v.miterDirection.y*o];
+  for(let k=0;k<ne;k++){
+    let run=[], cut=false; const flush=()=>{ if(run.length>1) out.push({type:'pline',closed:false,pts:run}); run=[]; }, segs=closed?n:n-1;
+    for(let i=0;i<segs;i++){
+      const a=V[i], b=V[(i+1)%n], oa=off(a,k), ob=off(b,k); if(oa===null||ob===null){ cut=true; flush(); continue; }
+      const A=at(a,oa), B=at(b,ob), len=hyp(B[0]-A[0],B[1]-A[1]), eps=Math.max(1e-9,len*1e-9), q=(a.lines[k].segmentParams||[]).slice(1);
+      const pt=d=>len>0?[A[0]+(B[0]-A[0])*d/len,A[1]+(B[1]-A[1])*d/len]:A;
+      if(!q.length) q.push(0);
+      if(q[0]>eps){ cut=true; flush(); }
+      for(let j=0;j<q.length;j+=2){ const s=Math.max(0,q[j]), t=j+1<q.length?Math.min(len,q[j+1]):len; if(t-s<=eps&&len>eps) continue;
+        if(!run.length) run.push(s<=eps?A:pt(s)); run.push(t>=len-eps?B:pt(t)); if(t<len-eps){ cut=true; flush(); } }
+      if(q.length%2===0&&run.length&&q[q.length-1]<len-eps){ cut=true; flush(); }
+    }
+    if(closed&&!cut&&run.length>2){ run.pop(); out.push({type:'pline',closed:true,pts:run}); } else flush();
+  }
+  /* 樣式設定的直線端蓋 */
+  if(!closed&&ne>1) for(const [v,st,sup] of [[V[0],16,4],[V[n-1],256,8]]) if((e.styleFlag||0)&st&&!((e.flags||0)&sup)){ const O=[]; for(let k=0;k<ne;k++){ const o=off(v,k); if(o!==null) O.push(o); } if(O.length>1){ const A=at(v,Math.min(...O)), B=at(v,Math.max(...O)); out.push({type:'line',x1:A[0],y1:A[1],x2:B[0],y2:B[1]}); } }
+  return out;
+}
 /* 把元件轉出的一個物件變成精簡項目（仍在所屬圖塊的座標系）；回傳 null 表示略過 */
 function dwgLean(e,skip){
   if(!e||e.isVisible===false) return null;
@@ -1854,7 +1877,8 @@ function dwgLean(e,skip){
     case 'CIRCLE': it.o={type:'circle',cx:e.center.x,cy:e.center.y,r:e.radius}; return it;
     case 'ARC': it.o={type:'arc',cx:e.center.x,cy:e.center.y,r:e.radius,a1:e.startAngle,a2:e.endAngle}; return it;
     case 'LWPOLYLINE': { const V=(e.vertices||[]).map(v=>({x:v.x,y:v.y,b:v.bulge||0})); if(V.length<2) return null;
-      const cl=((e.flag||0)&1)===1; it.o={type:'pline',closed:cl,pts:bulgePts(V,cl)}; return it; }
+      const cl=((e.flag||0)&512)!==0;   /* DWG 的輕量聚合線以 512 表示封閉（DXF 才是 1） */
+      it.o={type:'pline',closed:cl,pts:bulgePts(V,cl)}; return it; }
     case 'POLYLINE': case 'POLYLINE2D': case 'POLYLINE_2D': case 'POLYLINE3D': case 'POLYLINE_3D': {
       const V=(e.vertices||[]).filter(v=>!((v.flag||0)&16)).map(v=>({x:(v.point||v).x,y:(v.point||v).y,b:v.bulge||0})); if(V.length<2) return null;
       const cl=((e.flag||0)&1)===1; it.o={type:'pline',closed:cl,pts:bulgePts(V,cl)}; if(/3D/.test(e.type)) it.neg=false; return it; }
@@ -1904,10 +1928,19 @@ function dwgLean(e,skip){
       if(!pts&&(e.fitPoints||[]).length>=2) pts=e.fitPoints.map(pxy);
       if(!pts&&C.length>=2) pts=C.map(pxy);
       if(!pts) return null; it.o={type:'pline',closed:false,pts}; it.neg=false; return it; }
+    case 'MLINE': { const os=dwgMline(e); it.neg=false; if(!os.length) return null; it.os=os; return it; }
     case 'LEADER': { const V=(e.vertices||[]).map(pxy); if(V.length<2) return null; it.o={type:'pline',closed:false,pts:V}; it.neg=false; return it; }
     case 'POINT': case 'VIEWPORT': case 'ATTDEF': case 'XLINE': case 'RAY': case 'IMAGE': case 'WIPEOUT': case 'OLE2FRAME': return null;
     default: skip[e.type]=(skip[e.type]||0)+1; return null;
   }
+}
+/* 舊版 DWG 的文字解碼：依檔案記載的字碼頁；標示為西歐或不明時，內容若是完整的中文就用中文解讀 */
+function dwgText(enc){
+  const td=e=>{ try{ return new TextDecoder(e); }catch(_){ return null; } }, main=td(enc||'windows-1252')||td('windows-1252'), vague=!enc||/^(utf-8|windows-1252|us-ascii|iso-8859-1)$/i.test(enc);
+  return {decode(b){ let hi=false; for(let i=0;i<b.length;i++) if(b[i]>127){ hi=true; break; } if(!hi||!vague) return main.decode(b);
+    const u=tryDecode(b,'utf-8',true); if(u!==null) return u;
+    for(const e of ['big5','gbk']){ const t=tryDecode(b,e,true); if(t!==null&&(t.match(/[\u4e00-\u9fff]/g)||[]).length>1) return t; }
+    return new TextDecoder('windows-1252').decode(b); }};
 }
 /* 讀 DWG 成圖面：與 DXF 匯入相同的圖塊展開、外部參考記錄、圖層與顏色規則 */
 async function dwgToDoc(buf){
@@ -1929,6 +1962,7 @@ async function dwgToDoc(buf){
     progress('正在解析 DWG…'); await tick();
     try{ p=lib.dwg_read_data(buf,mod.Dwg_File_Type.DWG); }catch(err){ throw new Error('DWG 讀取失敗（'+((err&&err.message)||'檔案可能損壞')+'）'); }
     if(!p) throw new Error('DWG 讀取失敗，檔案可能損壞或版本不支援');
+    if(h<'AC1021'){ let enc=''; try{ enc=mod.dwgCodePageToEncoding(lib.dwg_get_codepage(p))||''; }catch(_){} lib.decoder=dwgText(enc); }   /* AutoCAD 2006 以前的 DWG：文字是 Big5 等各國編碼，要指定才不會變亂碼 */
     const conv=new mod.LibreDwgConverter(lib); const ec=conv.entityConverter; ec.clear();
     conv.orphanEntitiesByBlock=null; conv.ownerlessOrphanIndices=null; conv.orphanIndexDataPtr=p;
     try{ const cls=[]; conv.convertClasses(p,cls); ec.setClasses(cls); }catch(_){}
@@ -1936,6 +1970,7 @@ async function dwgToDoc(buf){
        這裡只取畫圖需要的圖層、顏色與可見性；直線、圓弧、圓的座標直接從元件記憶體讀出。
        直接讀的內容會抽樣與元件的正式讀法比對，只要有一筆不同就整份改用正式讀法重做。 */
     ec.getCommonAttrs=en=>({handle:0,layer:ec.getLayerName(en),colorIndex:lib.dwg_object_entity_get_color_object(en).index,isVisible:!lib.dwg_object_entity_get_invisible(en)});
+    const cvM=ec.convertMLine.bind(ec); ec.convertMLine=(en,ca)=>{ const e=cvM(en,ca); try{ const o=W.dwg_ref_get_object(lib.dwg_dynapi_entity_data(en,'mlinestyle')), st=o&&W.dwg_object_to_object_tio(o); if(st) e.styleFlag=lib.dwg_dynapi_entity_data(st,'flag')||0; }catch(_){} return e; };
     const slowAttrs=ec.getCommonAttrs, n=W.dwg_get_num_objects(p), heads=[], entL=[];
     const ENT=mod.Dwg_Object_Supertype.DWG_SUPERTYPE_ENTITY, NOP=new Set([T.DWG_TYPE_BLOCK,T.DWG_TYPE_ENDBLK,T.DWG_TYPE_SEQEND]), IGN=new Set([T.DWG_TYPE_POINT,T.DWG_TYPE_VIEWPORT,T.DWG_TYPE_ATTDEF]);
     for(let i=0;i<n;i++){ const obj=W.dwg_get_object(p,i); if(!obj) continue;
@@ -2004,6 +2039,7 @@ function leanToDoc(blocks,layers,skipT){
     for(const it of items){
       const pr=props(it,inh), Mo=it.neg?mmul(M,MIRX):M;
       if(it.o){ add(it.o,pr,Mo); continue; }
+      if(it.os){ for(const o of it.os) add(o,pr,Mo); continue; }
       if(!it.ins) continue;
       const s=it.ins, b=blocks[s.name];
       if(it.att) emit(it.att,M,inh,depth);
@@ -2112,7 +2148,7 @@ function fromPayload(p){ const d=Object.assign(p.meta,{ents:decodeEnts(p.bin)});
    背景執行緒不能用（舊系統、被阻擋）時自動改回在主畫面讀，結果相同。 */
 let workerURL=null;
 function workerSrc(){
-  const fns=[blankDoc,validDoc,fromDXF,parseHatch,hatchArc,evalBSpline,splinePts,mlinePls,mapEnt,isSim,transformEnt,bulgePts,mtextPlain,unesc,decodeBytes,tryDecode,dwgLean,dwgToDoc,leanToDoc,parseFile,encodeEnts,toPayload,makePat];
+  const fns=[blankDoc,validDoc,fromDXF,parseHatch,hatchArc,evalBSpline,splinePts,mlinePls,mapEnt,isSim,transformEnt,bulgePts,mtextPlain,unesc,decodeBytes,tryDecode,dwgText,dwgMline,dwgLean,dwgToDoc,leanToDoc,parseFile,encodeEnts,toPayload,makePat];
   const arrows={D2,normA,arcPt,dxfPct,aciHex,rgbHex,mmul,mtr,mrot,mscl,pxy,isDwg};
   const data={ACIRGB,CPMAP,MBCP,HPAT,MI,MIRX,BIN_VER,TCODE,TALIGN,TVA,BIN_KEYS};
   return ["'use strict';const TAU=Math.PI*2,hyp=Math.hypot;",
@@ -2142,18 +2178,20 @@ function parseInWorker(name,buf){
    同一個檔案（依內容雜湊辨識，改名也認得）第二次開啟時，直接讀出上次解析好的結果，
    省掉 DWG／DXF 的解析時間。存在手機內建的 IndexedDB 資料庫（iPhone 上它的底層就是 SQLite），
    不另外載入資料庫引擎，不多佔記憶體。超過容量上限時自動刪掉最久沒用的。 */
-const PARSER_VER='p15', CACHE_MAX=700*1048576, CACHE_N=30, CACHE_MIN=256*1024;
+const PARSER_VER='p15', DWG_VER='p16',   /* DWG 解析結果有改變時更新版本，舊的快取就不會再使用 */
+  CACHE_MAX=700*1048576, CACHE_N=30, CACHE_MIN=256*1024;
 async function fileKey(buf){
-  const u8=new Uint8Array(buf);
+  const u8=new Uint8Array(buf), hd=String.fromCharCode(...u8.subarray(0,6)), PV=/^AC1/.test(hd)?DWG_VER:PARSER_VER;
   try{ if(globalThis.crypto&&crypto.subtle){ const h=new Uint8Array(await crypto.subtle.digest('SHA-256',buf));
-    return PARSER_VER+':'+Array.from(h.subarray(0,16),x=>x.toString(16).padStart(2,'0')).join('')+':'+u8.length; } }catch(_){}
+    return PV+':'+Array.from(h.subarray(0,16),x=>x.toString(16).padStart(2,'0')).join('')+':'+u8.length; } }catch(_){}
   let a=0x811c9dc5, b=0x01000193; const st=Math.max(1,Math.floor(u8.length/4000000));   /* 不能用 SHA 時的退路：抽樣雜湊 */
   for(let i=0;i<u8.length;i+=st){ a=Math.imul(a^u8[i],16777619); b=Math.imul(b^u8[i],2246822519)^(i&255); }
-  return PARSER_VER+':f'+(a>>>0).toString(16)+(b>>>0).toString(16)+':'+u8.length;
+  return PV+':f'+(a>>>0).toString(16)+(b>>>0).toString(16)+':'+u8.length;
 }
 async function cacheGet(key){
   const meta=await idbGet(key,'files'); if(!meta) return null;
   const pay=await idbGet(key,'blobs'); if(!pay){ idbDel(key,'files').catch(()=>{}); return null; }
+  if(/MLINE×/.test(pay.msg||'')) return null;   /* 舊版解析時略過了多線，重新解析一次 */
   meta.used=Date.now(); meta.hits=(meta.hits||0)+1; idbPut(key,meta,'files').catch(()=>{});
   return pay;
 }
