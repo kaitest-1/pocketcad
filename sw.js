@@ -1,5 +1,5 @@
-/* 掌上製圖 1.5.0 離線快取（20261225093434） */
-const CACHE='pocketcad-1.5.0-20261225093434';
+/* 掌上製圖 1.6.0 離線快取（20261225101754） */
+const CACHE='pocketcad-1.6.0-20261225101754';
 const CACHE3D='pocketcad3d-1';   /* 3D 元件較大（約 16 MB），第一次開 3D 模型時才下載，之後離線可用；更新 App 時不必重抓 */
 const IS3D=/\/(occt-import-js|web-ifc)[^\/]*\.(js|wasm)$/;
 const FILES=[

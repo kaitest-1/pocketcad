@@ -141,6 +141,11 @@ dialog::backdrop{background:rgb(10 14 18 / .45)}
 .photo{width:100%;max-width:none;height:100%;max-height:none;border-radius:0;background:#0b0e11;margin:0;overflow:hidden}
 .photo .pv{width:100%;height:100%;overflow:auto;display:flex}
 .photo img{margin:auto;max-width:100%;max-height:100%;cursor:zoom-in}
+#msList .xinfo b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pbar{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:center;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:rgb(0 0 0 / .72);color:#fff;font-size:13px}
+.pbar select,.pbar .btn{min-height:38px;width:auto;padding:0 12px}
+.msize{display:grid;grid-template-columns:1fr 92px;gap:8px;align-items:center}
+.msize input[type=range]{width:100%;accent-color:var(--accent)}
 .photo.zoom img{max-width:none;max-height:none;width:260%;cursor:zoom-out}
 .photo .ib{position:absolute;right:max(12px,env(safe-area-inset-right,0px));top:max(12px,env(safe-area-inset-top,0px));background:rgb(0 0 0 /.55);color:#fff}
 /* 分享與雲端 */
@@ -219,6 +224,7 @@ textarea{width:100%;height:200px;border:1px solid var(--rule);border-radius:8px;
       <button id="zOut" title="縮小" aria-label="縮小"><svg class="i" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M8 10.5h5"/></svg></button>
       <button id="zWin" title="框選放大（ZW）" aria-label="框選放大"><svg class="i" viewBox="0 0 24 24"><path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5" /><rect x="8" y="8" width="8" height="8" stroke-dasharray="2 2"/></svg></button>
       <button id="zPrev" title="返回上一視圖（ZP）" aria-label="返回上一視圖"><svg class="i" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h9a7 7 0 0 1 0 14h-2"/><circle cx="14" cy="16" r="2.5"/></svg></button>
+    <button id="zMemo" aria-label="照片與錄音顯示方式" title="照片與錄音顯示方式" hidden><svg class="i" viewBox="0 0 24 24"><path d="M4 7h3l2-2h6l2 2h3v12H4z"/><circle cx="12" cy="13" r="3.500"/><path id="zMemoX" d="M3 3l18 18"/></svg></button>
     </div>
     <div class="ctx" id="ctx"></div>
     <div class="toast" id="toast" role="status"></div>
@@ -371,6 +377,15 @@ textarea{width:100%;height:200px;border:1px solid var(--rule);border-radius:8px;
     <input type="file" id="mmCam" accept="image/*" capture="environment" hidden>
     <input type="file" id="mmPic" accept="image/*" multiple hidden>
     <p class="note" id="mmNote"></p>
+    <div id="mmView">
+      <div class="sec">在圖面上的樣子</div>
+      <div class="field"><label for="mmShow">照片與錄音</label><select id="mmShow" style="width:160px"><option value="">依共用設定</option><option value="on">一律顯示</option><option value="off">一律隱藏</option></select></div>
+      <div id="mmPh">
+        <div class="field"><label for="mmPos">照片位置</label><select id="mmPos" style="width:160px"><option value="0">圖釘右下</option><option value="1">圖釘右上</option><option value="2">圖釘左下</option><option value="3">圖釘左上</option></select></div>
+        <div class="field"><label for="mmPw">照片寬度（圖面 mm）</label></div>
+        <div class="msize"><input type="range" id="mmPr" min="-14" max="14" step="1" aria-label="照片大小"><input class="txt" id="mmPw" type="number" min="0.001" step="any" inputmode="decimal"></div>
+      </div>
+    </div>
     <button class="btn warn" id="mmDel">刪除這則備忘</button>
   </div>
 </dialog>
@@ -378,10 +393,18 @@ textarea{width:100%;height:200px;border:1px solid var(--rule);border-radius:8px;
 <dialog id="dMemos">
   <div class="sh"><h2>現場備忘清單</h2><button class="ib" data-close aria-label="關閉"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="sb"><div id="msList"></div>
-    <p class="note">照片與錄音存在這台裝置。要交給別人，請用「分享」選 PDF（含照片），或選專案檔（含照片與錄音，對方用掌上製圖開啟）。</p></div>
+    <button class="btn primary" id="msPdf">分享全部備忘 PDF（圖面＋位置＋照片）</button>
+    <div class="sec">圖面上的顯示</div>
+    <div class="field"><label for="msPhoto">照片</label><select id="msPhoto" style="width:190px"><option value="auto">自動（依縮放）</option><option value="on">一律顯示</option><option value="off">一律隱藏</option></select></div>
+    <div class="field"><label for="msVoice">錄音</label><select id="msVoice" style="width:190px"><option value="auto">自動（依縮放）</option><option value="on">一律顯示</option><option value="off">一律隱藏</option></select></div>
+    <p class="note">自動：圖面縮小、照片看不清楚時只留圖釘；放大後自動出現。畫面右側的照片按鈕可以快速切換。</p>
+    <div class="sec">拍照</div>
+    <div class="field"><label for="msQ">新照片的尺寸（長邊）</label><select id="msQ" style="width:190px"><option value="1024">1024（檔案最小）</option><option value="1600">1600</option><option value="2048">2048（建議）</option><option value="4096">4096（最清楚）</option></select></div>
+    <p class="note">照片與錄音存在這台裝置。錄音放不進 PDF，要交給別人請分享錄音檔，或分享專案檔（含照片與錄音）。</p></div>
 </dialog>
 
-<dialog id="dPhoto" class="photo"><div class="pv"><img id="phImg" alt="現場照片"></div><button class="ib" data-close aria-label="關閉"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></dialog>
+<dialog id="dPhoto" class="photo"><div class="pv"><img id="phImg" alt="現場照片"></div>
+  <div class="pbar" id="phBar"><span id="phInfo"></span><label id="phLab">縮小照片 <select id="phSize" aria-label="照片尺寸"></select></label><button class="btn" id="phShare">分享照片</button></div><button class="ib" data-close aria-label="關閉"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></dialog>
 
 <dialog id="dShare">
   <div class="sh"><h2>分享</h2><button class="ib" data-close aria-label="關閉"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
@@ -1166,7 +1189,7 @@ function render(){
   /* 你畫的物件：每格直接畫（只畫畫面內、大於半個像素的） */
   const [vx0,vy1]=s2w(0,0),[vx1,vy0]=s2w(W,H),tiny=0.6/view.z;
   for(const pass of [0,1,2]) for(const e of doc.ents){ if((e.type==='hatch'?0:e.type==='memo'?2:1)!==pass||!visible(e)) continue; const s=sel.has(e.id);
-    const b=bbC(e); if(b[2]<vx0||b[0]>vx1||b[3]<vy0||b[1]>vy1) continue; if(!s&&pass!==2&&b[2]-b[0]<tiny&&b[3]-b[1]<tiny) continue;
+    const b=bbC(e); if(pass!==2&&(b[2]<vx0||b[0]>vx1||b[3]<vy0||b[1]>vy1)) continue; if(!s&&pass!==2&&b[2]-b[0]<tiny&&b[3]-b[1]<tiny) continue;
     drawEnt(e,s?C.sel:entColor(e),s?{lw:2.2,dash:[7,4]}:null); }
   drawPreview(); drawUCS(); drawCursor();
   if(SC.it||moving) requestRender();
@@ -1243,7 +1266,7 @@ function zoomToBox(a,b){ const w=Math.abs(b[0]-a[0]),h=Math.abs(b[1]-a[1]); if(w
   pushView(); view.x=(a[0]+b[0])/2; view.y=(a[1]+b[1])/2; view.z=clampZ(Math.min(W/Math.max(w,1e-9),H/Math.max(h,1e-9))*0.92); requestRender(); }
 function startZoomWin(){ if(T.id==='zoomw') return cancel(); const prev=T; T={id:'zoomw',pts:[],phase:null,base:null,data:{prevT:prev}}; boxStart=null; refreshUI(); }
 function endZoomWin(){ const prev=T.data.prevT; T=prev&&prev.id!=='zoomw'?prev:{id:'select',pts:[],phase:null,base:null,data:{}}; refreshUI(); }
-function updZoomBar(){ const p=$('#zPrev'); if(p) p.disabled=!vHist.length; const z=$('#zWin'); if(z) z.setAttribute('aria-pressed',String(T.id==='zoomw')); }
+function updZoomBar(){ const p=$('#zPrev'); if(p) p.disabled=!vHist.length; updMemoBtn(); const z=$('#zWin'); if(z) z.setAttribute('aria-pressed',String(T.id==='zoomw')); }
 $('#zIn').addEventListener('click',()=>zoomStep(1.6));
 $('#zOut').addEventListener('click',()=>zoomStep(1/1.6));
 $('#zWin').addEventListener('click',startZoomWin);
@@ -1261,6 +1284,7 @@ function tapAt(sx,sy,touch){
     return toast(`已填充（${HPAT[H.name].n}${loops.length>1?`，含 ${loops.length-1} 個島`:''}）`); }
   if(T.id==='select'||T.phase==='pick'){
     if(boxStart){ boxSelect(boxStart,w); boxStart=null; return refreshUI(); }
+    if(T.id==='select'&&memoTap(sx,sy)) return;
     const e=hitEnt(w,tol); if(e){ sel.has(e.id)?sel.delete(e.id):sel.add(e.id); }
     else { const k=hitEnt(w,tol,null,true); if(k&&k.type==='memo'&&T.id==='select') return openMemo(k.id); boxStart=w; if(k) toast(`圖層「${doc.layers[k.layer].name}」已鎖定，不能選取上面的物件`,3000); }
     cursor=null; refreshUI();
@@ -1365,7 +1389,7 @@ function refreshUI(){
   if(T.id==='select'){
     if(LRUN&&!LIN) B('✕ 中止 AutoLISP',lispCancel,'primary');
     if(boxStart) B('取消框選',cancel);
-    if(sel.size===1){ const m=selEnts()[0]; if(m&&m.type==='memo') B('開啟備忘',()=>openMemo(m.id),'primary'); }
+    if(sel.size===1){ const m=selEnts()[0]; if(m&&m.type==='memo'){ B('開啟備忘',()=>openMemo(m.id),'primary'); if(memoHas(m,'photo')&&editable(m)){ B('照片縮小',()=>memoResize(m.id,.8)); B('照片放大',()=>memoResize(m.id,1.25)); } } }
     if(sel.size){ B('移到目前圖層',moveToLayer); B('取消選取',()=>{sel.clear();refreshUI();}); B(`刪除 ${sel.size}`,doErase,'primary'); }
   } else {
     if(T.id==='match'){ const mp=settings.mp||(settings.mp={});
@@ -2999,14 +3023,46 @@ if(IOS) $('#lispFile').removeAttribute('accept');
 
 /* ---------- 現場備忘：照片、錄音、文字 ----------
    圖面上放一個圖釘（type:'memo'），只記位置、說明與附件編號；照片與錄音本身存在資料庫的 atts，
-   不進入復原記錄，圖面再多照片也不會拖慢編輯。照片會縮到長邊 2048 並重新編碼（順便去掉 GPS 等拍攝資訊）。 */
+   不進入復原記錄，圖面再多照片也不會拖慢編輯。照片會縮到設定的尺寸並重新編碼（順便去掉 GPS 等拍攝資訊）。 */
 const MEMOLAY='現場備忘';
 const memoLabel=e=>`#${e.no||''}${e.s?' '+e.s:''}`;
 const memoHas=(e,k)=>(e.items||[]).filter(i=>i.k===k).length;
 const memoSum=e=>[memoHas(e,'photo')?`${memoHas(e,'photo')} 張照片`:'',memoHas(e,'voice')?`${memoHas(e,'voice')} 段錄音`:''].filter(Boolean).join('、')||'文字';
-let pinK=1;   /* 輸出 PDF／圖片時依圖紙大小放大圖釘 */
+/* 顯示設定：auto＝依縮放自動顯示或隱藏；每則備忘可另外指定（e.show）。照片大小（e.pw）以圖面單位計，會隨圖面縮放 */
+const MS=()=>Object.assign({photo:'auto',voice:'auto',q:2048},settings.memo);
+const setMS=o=>{ settings.memo=Object.assign(MS(),o); saveSettings(); updMemoBtn(); requestRender(); };
+let PRT=null;   /* 輸出 PDF／圖片時：{k:圖釘放大倍率, imgs:已載入的照片, only:只畫這一則} */
+let DEFPW={key:null,v:0};
+function defPW(){ const key=doc.name+'|'+XS.ents.length; if(DEFPW.key!==key||!DEFPW.v){ const b=extentsBox(), m=b?Math.max(b[2]-b[0],b[3]-b[1]):0; DEFPW={key,v:m>1e-9?+(m*.18).toPrecision(3):70/view.z}; } return DEFPW.v; }
+const memoPW=e=>e.pw>0?e.pw:defPW();
+const memoOf=(e,k)=>(e.items||[]).filter(i=>i.k===k);
+function memoShown(e,k){ const m=e.show||MS()[k]; if(m==='on') return true; if(m==='off') return false; return memoPW(e)*view.z/(PRT?PRT.k:1)>=44; }
+/* 照片在畫面上的位置：每列最多 3 張 */
+function memoBoxes(e){ const P=memoOf(e,'photo'); if(!P.length||!memoShown(e,'photo')) return []; const k=PRT?PRT.k:1, [x,y]=w2s(e.x,e.y), pw=memoPW(e)*view.z, g=4*k, R=[]; let th=0, n=Math.min(3,P.length);
+  for(let i=0;i<P.length;i+=3){ const row=P.slice(i,i+3), hs=row.map(it=>pw*Math.min(4,Math.max(.2,(it.h||3)/(it.w||4)))); row.forEach((it,j)=>R.push({it,x:j*(pw+g),y:th,w:pw,h:hs[j]})); th+=Math.max(...hs)+g; }
+  const d=e.pd||0, tw=n*pw+(n-1)*g, ox=d<2?x+16*k:x-16*k-tw, oy=d%2?y-42*k-(th-g):y+8*k; for(const b of R){ b.x+=ox; b.y+=oy; } return R; }
+const memoFont=()=>{ ctx.font='600 12px '+CFONT; };
+const memoText=e=>{ const t=memoLabel(e); return t.length>16?t.slice(0,15)+'…':t; };
+/* 錄音按鈕的位置：接在說明文字右邊（未乘上輸出倍率） */
+function memoChips(e){ const V=memoOf(e,'voice'); if(!V.length||!memoShown(e,'voice')) return []; ctx.save(); memoFont(); const [x,y]=w2s(e.x,e.y); let cx=x+16+ctx.measureText(memoText(e)).width+16; const R=[];
+  for(const it of V){ const t=mmss(it.dur||0), w=ctx.measureText(t).width+32; R.push({it,t,x:cx,y:y-34,w,h:24}); cx+=w+6; } ctx.restore(); return R; }
+/* 圖面上的照片：先用小圖，放很大時才載入大圖；太久沒用到的會釋放 */
+const MIMG=new Map();
+function memoImg(id,px){ if(PRT) return PRT.imgs.get(id)||null; const now=performance.now(), get=big=>{ const key=id+(big?'|b':''); let o=MIMG.get(key);
+    if(!o){ o={t:now,img:null,bad:false}; MIMG.set(key,o); loadBmp(id,big?1800:480).then(i=>{ if(MIMG.get(key)!==o){ if(i&&i.close) i.close(); return; } o.img=i; o.bad=!i; requestRender(); }).catch(()=>{ o.bad=true; requestRender(); });
+      const all=[...MIMG].filter(q=>q[0].endsWith('|b')===big&&now-q[1].t>2000).sort((a,b)=>a[1].t-b[1].t); let over=[...MIMG.keys()].filter(q=>q.endsWith('|b')===big).length-(big?4:80); for(const [q,v] of all){ if(over--<=0) break; if(v.img&&v.img.close) v.img.close(); MIMG.delete(q); } }
+    o.t=now; return o; };
+  const a=get(false); if(px>560){ const b=get(true); if(b.img) return b.img; } return a.img||(a.bad?'bad':null); }
+async function loadBmp(id,side){ const a=await attGet(id); if(!a) return null; const im=await createImageBitmap(new Blob([a.buf],{type:safeMime(a.mime)})), k=side/Math.max(im.width,im.height); if(k>=1) return im;
+  const c=document.createElement('canvas'); c.width=Math.max(1,Math.round(im.width*k)); c.height=Math.max(1,Math.round(im.height*k)); c.getContext('2d').drawImage(im,0,0,c.width,c.height); if(im.close) im.close(); return c; }
 function drawMemo(e,col,opt){
-  const [x,y]=w2s(e.x,e.y), seld=!!(opt&&opt.lw), r=13, cy=y-22; ctx.save(); ctx.setLineDash([]); if(pinK!==1){ ctx.translate(x,y); ctx.scale(pinK,pinK); ctx.translate(-x,-y); }
+  if(PRT&&PRT.only!==undefined&&PRT.only!==e.id) return;
+  const [x,y]=w2s(e.x,e.y), seld=!!(opt&&opt.lw), r=13, cy=y-22, K=PRT?PRT.k:1; ctx.save(); ctx.setLineDash([]);
+  if(!(PRT&&PRT.nophoto)) for(const b of memoBoxes(e)){ if(b.x>W||b.y>H||b.x+b.w<0||b.y+b.h<0) continue; const im=memoImg(b.it.id,b.w*DPR);
+    ctx.fillStyle=C.panel; ctx.fillRect(b.x-2*K,b.y-2*K,b.w+4*K,b.h+4*K); if(im&&im!=='bad') ctx.drawImage(im,b.x,b.y,b.w,b.h); else if(b.w>50*K){ ctx.fillStyle=C.muted; ctx.font=`500 ${12*K}px `+CFONT; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(im==='bad'?'照片不在這台裝置':'載入中…',b.x+b.w/2,b.y+b.h/2,b.w-8); }
+    ctx.strokeStyle=seld?C.sel:C.accent; ctx.lineWidth=(seld?2.5:1.5)*K; ctx.strokeRect(b.x-2*K,b.y-2*K,b.w+4*K,b.h+4*K); }
+  if(x<-400*K||x>W+60*K||y<-40*K||y>H+80*K){ ctx.restore(); return; }
+  if(K!==1){ ctx.translate(x,y); ctx.scale(K,K); ctx.translate(-x,-y); }
   ctx.fillStyle=seld?C.sel:C.accent; ctx.strokeStyle=C.canvas; ctx.lineWidth=2;
   ctx.beginPath(); ctx.arc(x,cy,r,Math.PI*.80,Math.PI*.20); ctx.lineTo(x,y); ctx.closePath(); ctx.stroke(); ctx.fill();
   ctx.strokeStyle=ctx.fillStyle='#fff'; ctx.lineWidth=1.6; ctx.lineJoin=ctx.lineCap='round'; ctx.beginPath();
@@ -3014,10 +3070,22 @@ function drawMemo(e,col,opt){
   else if(memoHas(e,'voice')){ ctx.moveTo(x-2,cy-4); ctx.arc(x,cy-4,2,Math.PI,0); ctx.lineTo(x+2,cy); ctx.arc(x,cy,2,0,Math.PI); ctx.closePath(); ctx.moveTo(x+4.5,cy); ctx.arc(x,cy,4.5,0,Math.PI); ctx.moveTo(x,cy+4.5); ctx.lineTo(x,cy+7); }
   else { for(const d of [-3,0,3]){ ctx.moveTo(x-5,cy+d); ctx.lineTo(x+(d===3?1:5),cy+d); } }
   ctx.stroke();
-  const t=memoLabel(e), s=t.length>16?t.slice(0,15)+'…':t; ctx.font='600 12px '+CFONT; ctx.textAlign='left'; ctx.textBaseline='alphabetic';
+  const s=memoText(e); memoFont(); ctx.textAlign='left'; ctx.textBaseline='alphabetic';
   const w=ctx.measureText(s).width+10; ctx.fillStyle=C.panel; ctx.globalAlpha=.92; ctx.fillRect(x+16,cy-9,w,18); ctx.globalAlpha=1; ctx.fillStyle=C.ink; ctx.fillText(s,x+21,cy+4.5);
+  for(const c of memoChips(e)){ const on=PLAY.id===c.it.id, m=c.y+c.h/2; ctx.fillStyle=on?C.accent:C.panel; ctx.strokeStyle=C.accent; ctx.lineWidth=1.5; ctx.beginPath(); ctx.rect(c.x,c.y,c.w,c.h); ctx.fill(); ctx.stroke();
+    ctx.fillStyle=on?'#fff':C.accent; if(on) ctx.fillRect(c.x+8,m-5,10,10); else { ctx.beginPath(); ctx.moveTo(c.x+9,m-6); ctx.lineTo(c.x+19,m); ctx.lineTo(c.x+9,m+6); ctx.fill(); } ctx.fillStyle=on?'#fff':C.ink; ctx.fillText(c.t,c.x+24,m+4.5); if(!PRT&&!ATTURL.has(c.it.id)) attURL(c.it.id); }
   ctx.restore();
 }
+/* 點圖面上的照片＝放大檢視；點錄音＝播放或停止 */
+const PLAY={id:null,au:null};
+function playVoice(id){ const stop=PLAY.id===id; if(PLAY.au){ PLAY.au.pause(); PLAY.au=null; } PLAY.id=null; requestRender(); if(stop) return; const go=u=>{ if(!u) return toast('錄音檔不在這台裝置上'); const a=new Audio(u); PLAY.id=id; PLAY.au=a; const end=()=>{ if(PLAY.au===a){ PLAY.id=PLAY.au=null; requestRender(); } }; a.onended=a.onerror=end; a.play().catch(()=>{ end(); toast('無法播放這段錄音'); }); requestRender(); };
+  ATTURL.has(id)?go(ATTURL.get(id)):attURL(id).then(go); }
+function memoTap(sx,sy){ const L=doc.ents.filter(e=>e.type==='memo'&&visible(e)).reverse(); for(const e of L){ const c=memoChips(e).find(b=>sx>=b.x-3&&sx<=b.x+b.w+3&&sy>=b.y-6&&sy<=b.y+b.h+6); if(c){ playVoice(c.it.id); return true; } }
+  for(const e of L){ const [x,y]=w2s(e.x,e.y); if(hyp(sx-x,sy-y+20)<20) return false; }   /* 圖釘本身優先用來選取 */
+  for(const e of L){ const b=memoBoxes(e).find(b=>sx>=b.x&&sx<=b.x+b.w&&sy>=b.y&&sy<=b.y+b.h); if(b){ openPhoto(e.id,b.it); return true; } } return false; }
+function memoResize(id,k){ edit(()=>{ const e=doc.ents.find(x=>x.id===id); if(e) e.pw=+(memoPW(e)*k).toPrecision(4); }); requestRender(); }
+function updMemoBtn(){ const b=$('#zMemo'); if(!b) return; b.hidden=!doc.ents.some(e=>e.type==='memo'); const m=MS(); b.setAttribute('aria-pressed',String(m.photo==='on')); $('#zMemoX').style.display=m.photo==='off'?'':'none'; }
+$('#zMemo').addEventListener('click',()=>{ const n={auto:'on',on:'off',off:'auto'}[MS().photo]; setMS({photo:n,voice:n}); toast({auto:'照片與錄音：自動（放大時顯示）',on:'照片與錄音：一律顯示',off:'照片與錄音：隱藏，只留圖釘'}[n],2500); });
 /* 附件存取 */
 const ATTURL=new Map();
 const newAttId=()=>{ const a=crypto.getRandomValues(new Uint8Array(12)); return 'a'+Array.from(a,x=>x.toString(16).padStart(2,'0')).join(''); };
@@ -3055,30 +3123,45 @@ async function renderMemo(){
   for(const it of [...(e.items||[])].sort((a,b)=>(a.k==='voice')-(b.k==='voice'))){
     const u=await attURL(it.id), d=document.createElement('div'); d.className='mitem '+(it.k==='voice'?'voice':'');
     if(!u){ d.innerHTML='<div class="mf">檔案不在這台裝置上</div>'; }
-    else if(it.k==='photo'){ const im=document.createElement('img'); im.src=u; im.alt='現場照片'; im.addEventListener('click',()=>{ $('#phImg').src=u; $('#dPhoto').classList.remove('zoom'); $('#dPhoto').showModal(); }); d.appendChild(im); }
+    else if(it.k==='photo'){ const im=document.createElement('img'); im.src=u; im.alt='現場照片'; im.addEventListener('click',()=>openPhoto(e.id,it)); d.appendChild(im); }
     else { const au=document.createElement('audio'); au.controls=true; au.src=u; au.preload='metadata'; d.appendChild(au); }
     const f=document.createElement('div'); f.className='mf'; const sp=document.createElement('span'); sp.textContent=fdate(it.t||e.t)+(it.dur?`・${mmss(it.dur)}`:''); f.appendChild(sp);
+    if(u&&it.k==='voice'){ const b=document.createElement('button'); b.style.color='var(--text)'; b.textContent='分享錄音'; b.addEventListener('click',()=>shareAtt(e,it)); f.appendChild(b); }
     if(!ro){ const b=document.createElement('button'); b.textContent='刪除'; b.addEventListener('click',()=>{ mmChange(x=>{ x.items=x.items.filter(q=>q.id!==it.id); }); renderMemo(); toast('已刪除，可用「復原」救回'); }); f.appendChild(b); }
     d.appendChild(f); rows.push(d);
   }
   box.replaceChildren(...rows);
+  $('#mmView').hidden=ro||!MM||!MM.id||!(e.items||[]).length; $('#mmPh').hidden=!memoHas(e,'photo'); $('#mmShow').value=e.show||''; $('#mmPos').value=String(e.pd||0); $('#mmPw').value=+memoPW(e).toPrecision(4); const st=()=>Math.round(Math.log(memoPW(e)/PRB)/Math.log(1.2)); if(!PRB||Math.abs(st())>14) PRB=memoPW(e); $('#mmPr').value=st();
 }
+let PRB=0; $('#dMemo').addEventListener('close',()=>{ PRB=0; });   /* 滑桿中央＝開啟備忘時的照片大小 */
+$('#mmShow').addEventListener('change',ev=>{ const v=ev.target.value; mmChange(x=>{ if(v) x.show=v; else delete x.show; }); });
+$('#mmPos').addEventListener('change',ev=>{ const v=+ev.target.value; mmChange(x=>{ x.pd=v; }); });
+$('#mmPr').addEventListener('input',ev=>{ $('#mmPw').value=+((PRB||defPW())*Math.pow(1.2,+ev.target.value)).toPrecision(3); });
+const mmPwSet=()=>{ const v=+$('#mmPw').value; if(!(v>0)||!isFinite(v)) return renderMemo(); mmChange(x=>{ x.pw=v; }); renderMemo(); };
+$('#mmPr').addEventListener('change',mmPwSet); $('#mmPw').addEventListener('change',mmPwSet);
+/* 照片檢視：可改小照片尺寸（減少檔案大小），或單獨分享 */
+let PV=null; const pvFind=()=>{ const e=PV&&doc.ents.find(x=>x.id===PV.eid); return e?[e,(e.items||[]).find(i=>i.id===PV.id)]:[null,null]; };
+async function openPhoto(eid,it){ const u=await attURL(it.id); if(!u) return toast('照片不在這台裝置上'); PV={eid,id:it.id}; $('#phImg').src=u; $('#dPhoto').classList.remove('zoom'); if(!$('#dPhoto').open) $('#dPhoto').showModal(); const a=await attGet(it.id), [e]=pvFind(), L=Math.max(it.w||0,it.h||0);
+  $('#phInfo').textContent=`${it.w} × ${it.h}・${mb(a.buf.byteLength)}`; const S=$('#phSize'), o=[2048,1600,1024,640].filter(v=>v<L); S.innerHTML='<option value="">維持原尺寸</option>'+o.map(v=>`<option value="${v}">長邊 ${v}</option>`).join(''); $('#phLab').hidden=!o.length||!e||isLocked(e); }
+$('#phSize').addEventListener('change',async ev=>{ const side=+ev.target.value, [e,it]=pvFind(); if(!side||!it) return; try{ const a=await attGet(it.id), p=await shrinkPhoto(new Blob([a.buf],{type:a.mime}),side), id=await attPut('image/jpeg',p.buf); const n=Object.assign({},it,{id,w:p.w,h:p.h});
+    edit(()=>{ const x=doc.ents.find(q=>q.id===e.id); x.items=x.items.map(q=>q.id===it.id?n:q); }); if($('#dMemo').open) renderMemo(); if($('#dPhoto').open&&PV&&PV.id===it.id) await openPhoto(e.id,n); toast(`照片已改為 ${p.w} × ${p.h}，可用「復原」還原`,3500); }catch(err){ toast('調整失敗：'+(err.message||err),5000); } });
+$('#phShare').addEventListener('click',()=>{ const [e,it]=pvFind(); if(it){ $('#dPhoto').close(); shareAtt(e,it); } });
 const mmss=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
-$('#phImg').addEventListener('click',()=>$('#dPhoto').classList.toggle('zoom'));
+$('#phImg').addEventListener('click',()=>$('#dPhoto').classList.toggle('zoom')); $('#dPhoto').addEventListener('close',()=>{ PV=null; });
 $('#mmText').addEventListener('change',()=>{ const v=$('#mmText').value.trim(), e=mmEnt(); if(!e||(e.s||'')===v) return; mmChange(x=>{ x.s=v; }); renderMemo(); });
 $('#dMemo').addEventListener('close',()=>{ if(REC) recStop(); document.querySelectorAll('#mmItems audio').forEach(a=>a.pause()); refreshUI(); });
 $('#mmDel').addEventListener('click',()=>{ const id=MM&&MM.id; if(!id) return; edit(()=>{ doc.ents=doc.ents.filter(e=>e.id!==id); }); $('#dMemo').close(); toast('已刪除備忘，可用「復原」救回'); });
 $('#mmShare').addEventListener('click',()=>shareMemo(mmEnt()));
-async function shrinkPhoto(f){
+async function shrinkPhoto(f,side){ side=side||MS().q;
   let img; try{ img=await createImageBitmap(f,{imageOrientation:'from-image'}); }
   catch(_){ img=await new Promise((res,rej)=>{ const i=new Image(), u=URL.createObjectURL(f); i.onload=()=>{ res(i); setTimeout(()=>URL.revokeObjectURL(u),5000); }; i.onerror=()=>rej(new Error('這個圖片格式無法讀取')); i.src=u; }); }
-  const w0=img.width,h0=img.height,k=Math.min(1,2048/Math.max(w0,h0)), c=document.createElement('canvas'); c.width=Math.max(1,Math.round(w0*k)); c.height=Math.max(1,Math.round(h0*k));
+  const w0=img.width,h0=img.height,k=Math.min(1,side/Math.max(w0,h0)), c=document.createElement('canvas'); c.width=Math.max(1,Math.round(w0*k)); c.height=Math.max(1,Math.round(h0*k));
   const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(img,0,0,c.width,c.height); if(img.close) img.close();
   const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.85)); if(!b) throw new Error('照片處理失敗'); return {buf:await b.arrayBuffer(),w:c.width,h:c.height};
 }
 async function addPhotos(files){ const list=[...files]; if(!list.length||!MM) return; const M0=MM; let ok=0;
   for(const f of list){ toast('正在處理照片…',20000); try{ const p=await shrinkPhoto(f), id=await attPut('image/jpeg',p.buf); if(MM!==M0&&!(MM&&M0.draft&&MM.id===M0.draft.id)) break;
-      mmChange(e=>{ e.items=[...(e.items||[]),{k:'photo',id,w:p.w,h:p.h,t:Date.now()}]; }); ok++; }
+      const pw=+Math.min(defPW(),110/view.z).toPrecision(3); mmChange(e=>{ if(!(e.pw>0)) e.pw=pw; e.items=[...(e.items||[]),{k:'photo',id,w:p.w,h:p.h,t:Date.now()}]; }); ok++; }
     catch(err){ toast('照片加入失敗：'+(err&&err.name==='QuotaExceededError'?'裝置空間不足':err.message||err),6000); return renderMemo(); } }
   toast(ok?`已加入 ${ok} 張照片`:'面板已關閉，照片沒有加入'); renderMemo(); }
 for(const q of ['#mmCam','#mmPic']) $(q).addEventListener('change',ev=>{ addPhotos(ev.target.files).finally(()=>{ ev.target.value=''; }); });
@@ -3098,7 +3181,7 @@ async function recStart(){
       mmChange(e=>{ e.items=[...(e.items||[]),{k:'voice',id,dur:Math.round(dur*10)/10,t:Date.now()}]; }); if(!$('#dMemo').open&&keep!==target) MM=keep; renderMemo(); toast('錄音已儲存'); }
     catch(err){ toast('錄音儲存失敗：'+(err.message||err),5000); } };
   r.onerror=()=>{ recUI(); toast('錄音中斷',4000); };
-  r.start(1000);
+  try{ r.start(1000); }catch(err){ clearInterval(REC.timer); st.getTracks().forEach(t=>t.stop()); recUI(); toast('無法開始錄音，請確認麥克風沒有被其他程式使用',5000); }
 }
 function recUI(){ if(REC){ clearInterval(REC.timer); REC=null; } $('#mmRec').classList.remove('rec'); $('#mmRec').textContent='錄音'; }
 function recStop(){ if(REC&&REC.r.state!=='inactive') REC.r.stop(); }
@@ -3111,7 +3194,9 @@ function openMemos(){ if($('#dMenu').open) $('#dMenu').close(); const box=$('#ms
     const bx=row.querySelector('.xbtns'), B=(t,fn)=>{ const b=document.createElement('button'); b.textContent=t; b.addEventListener('click',fn); bx.appendChild(b); };
     B('看位置',()=>{ $('#dMemos').close(); const l=doc.layers[e.layer]; if(l&&!layShown(l)) layEdit(()=>{ l.on=true; l.frozen=false; }); pushView(); view.x=e.x; view.y=e.y; requestRender(); });
     B('開啟',()=>{ $('#dMemos').close(); openMemo(e.id); }); box.appendChild(row); }
-  $('#dMemos').showModal(); }
+  const m=MS(); $('#msPhoto').value=m.photo; $('#msVoice').value=m.voice; $('#msQ').value=String(m.q); $('#msPdf').hidden=!L.length; $('#dMemos').showModal(); }
+$('#msPhoto').addEventListener('change',e=>setMS({photo:e.target.value})); $('#msVoice').addEventListener('change',e=>setMS({voice:e.target.value})); $('#msQ').addEventListener('change',e=>setMS({q:+e.target.value}));
+$('#msPdf').addEventListener('click',()=>{ $('#dMemos').close(); const L=memosOut(); if(!L.length) return toast('備忘所在的圖層已關閉，請先開啟圖層'); openShare(async()=>new File([await makePdf(await memoPages(L))],docName()+'-現場備忘.pdf',{type:MIME.pdf}),`分享 ${L.length} 則備忘的 PDF：每則都有圖面、位置與照片`); });
 $('#mMemos').addEventListener('click',openMemos);
 
 /* ---------- 分享與存檔 ---------- */
@@ -3120,21 +3205,24 @@ const MIME={pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',dxf:'applicat
 const extOf=n=>(/\.([a-z0-9]+)$/i.exec(n||'')||[])[1]?.toLowerCase()||'';
 /* 把整張圖或目前畫面畫到離屏畫布（白底、淺色主題）；分段進行，大圖也不會凍結畫面 */
 const PRINT={canvas:'#ffffff',ink:'#111820',grid:'#fff',grid2:'#fff',accent:'#c4661a',snap:'#0b8796',sel:'#2c63d1',x:'#c84a4a',y:'#3a9152',panel:'#ffffff',muted:'#5a6873'};
-async function drawingCanvas(area,longSide){
-  let b; if(area==='view'){ const [x0,y1]=s2w(0,0),[x1,y0]=s2w(W,H); b=[x0,y0,x1,y1]; } else b=extentsBox()||[0,0,100,100];
-  const w=Math.max(b[2]-b[0],1e-6), h=Math.max(b[3]-b[1],1e-6), pad=area==='view'?0:40, ar=Math.min(Math.max(w/h,.2),5);
-  const PR=2, cw=Math.round((ar>=1?longSide:longSide*ar)/PR), ch=Math.round((ar>=1?longSide/ar:longSide)/PR), c=document.createElement('canvas'); c.width=cw*PR; c.height=ch*PR;
-  const g=c.getContext('2d'); if(!g) throw new Error('記憶體不足，無法產生圖片'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height);
-  const vz=Math.min((cw-pad*2)/w,(ch-pad*2)/h), vv={x:(b[0]+b[2])/2,y:(b[1]+b[3])/2,z:vz};
-  const gen=(function*(){ let k=0,n=0; const tiny=.4/vz, [vx0,vy1]=s2w(0,0),[vx1,vy0]=s2w(W,H);
+/* area：'all' 整張圖、'view' 目前畫面、或 [x0,y0,x1,y1]。o.memo：'none' 不畫備忘、'pin' 只畫圖釘；o.ar 指定長寬比 */
+const memosOut=()=>doc.ents.filter(e=>e.type==='memo'&&visible(e)).sort((a,b)=>(a.no||0)-(b.no||0));
+async function drawingCanvas(area,longSide,o){
+  o=o||{}; let b; if(area==='view'){ const [x0,y1]=s2w(0,0),[x1,y0]=s2w(W,H); b=[x0,y0,x1,y1]; } else if(Array.isArray(area)) b=area; else { b=extentsBox(); for(const e of memosOut()) b=b?[Math.min(b[0],e.x),Math.min(b[1],e.y),Math.max(b[2],e.x),Math.max(b[3],e.y)]:[e.x-50,e.y-50,e.x+50,e.y+50]; b=b||[0,0,100,100]; }
+  const PR=2, pad=area==='all'?40:0, ink=PRINT, k=o.k||Math.max(1,longSide/PR/800), P={k,imgs:new Map(),nophoto:o.memo==='pin',only:o.memo==='none'?null:undefined}; let cw,ch,vv;
+  const fit=()=>{ const w=Math.max(b[2]-b[0],1e-6), h=Math.max(b[3]-b[1],1e-6), ar=o.ar||Math.min(Math.max(w/h,.2),5); cw=Math.round((ar>=1?longSide:longSide*ar)/PR); ch=Math.round((ar>=1?longSide/ar:longSide)/PR); vv={x:(b[0]+b[2])/2,y:(b[1]+b[3])/2,z:Math.min((cw-pad*2)/w,(ch-pad*2)/h)}; };
+  const inView=fn=>{ const S=[ctx,W,H,DPR,C,view.x,view.y,view.z]; W=cw; H=ch; DPR=PR; C=ink; PRT=P; view.x=vv.x; view.y=vv.y; view.z=vv.z; try{ return fn(); } finally{ PRT=null; [ctx,W,H,DPR,C]=S; view.x=S[5]; view.y=S[6]; view.z=S[7]; } };
+  fit();
+  if(o.memo!=='none'&&o.memo!=='pin'){ const L=memosOut(); if(area==='all') inView(()=>{ for(const e of L) for(const q of memoBoxes(e)){ const [x0,y1]=s2w(q.x,q.y),[x1,y0]=s2w(q.x+q.w,q.y+q.h); b=[Math.min(b[0],x0),Math.min(b[1],y0),Math.max(b[2],x1),Math.max(b[3],y1)]; } }); fit();
+    const need=inView(()=>L.flatMap(e=>memoBoxes(e).filter(q=>q.x<cw&&q.y<ch&&q.x+q.w>0&&q.y+q.h>0).map(q=>[q.it.id,Math.min(1600,Math.max(200,q.w*PR))]))); for(const [id,px] of need) try{ P.imgs.set(id,(await loadBmp(id,px))||'bad'); }catch(_){ P.imgs.set(id,'bad'); } }
+  const c=document.createElement('canvas'); c.width=cw*PR; c.height=ch*PR; const g=c.getContext('2d'); if(!g) throw new Error('記憶體不足，無法產生圖片'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height);
+  const gen=(function*(){ let k=0,n=0; const tiny=.4/vv.z, [vx0,vy1]=s2w(0,0),[vx1,vy0]=s2w(W,H);
     for(const pass of [0,1,2]) for(const list of [XS.ents,doc.ents]) for(const e of list){ if(++n%20000===0) yield; if((e.type==='hatch'?0:e.type==='memo'?2:1)!==pass||!visible(e)) continue;
-      const q=bbC(e); if(q[2]<vx0||q[0]>vx1||q[3]<vy0||q[1]>vy1||(pass!==2&&q[2]-q[0]<tiny&&q[3]-q[1]<tiny)) continue; drawEnt(e,entColor(e),null); if(++k%300===0) yield; } })();
-  for(;;){ const S=[ctx,W,H,DPR,C,view.x,view.y,view.z]; let done=false;
-    ctx=g; W=cw; H=ch; DPR=PR; C=PRINT; pinK=Math.max(1,longSide/PR/800); view.x=vv.x; view.y=vv.y; view.z=vv.z; g.setTransform(PR,0,0,PR,0,0);
-    try{ const t=performance.now(); do{ if(gen.next().done){ done=true; break; } }while(performance.now()-t<40); }
-    finally{ pinK=1; [ctx,W,H,DPR,C]=S; view.x=S[5]; view.y=S[6]; view.z=S[7]; }
-    if(done) break; await new Promise(r=>setTimeout(r)); }
-  return c;
+      const q=bbC(e); if(pass!==2&&(q[2]<vx0||q[0]>vx1||q[3]<vy0||q[1]>vy1||(q[2]-q[0]<tiny&&q[3]-q[1]<tiny))) continue; drawEnt(e,entColor(e),null); if(++k%300===0) yield; } })();
+  for(;;){ const done=inView(()=>{ ctx=g; g.setTransform(PR,0,0,PR,0,0); const t=performance.now(); do{ if(gen.next().done) return true; }while(performance.now()-t<40); return false; }); if(done) break; await new Promise(r=>setTimeout(r)); }
+  /* 在這張圖上標出單獨一則備忘的位置（及局部放大範圍） */
+  c.pin=(cv2,e,box)=>inView(()=>{ const g2=cv2.getContext('2d'); ctx=g2; g2.setTransform(PR,0,0,PR,0,0); if(box){ const [x0,y0]=w2s(box[0],box[3]),[x1,y1]=w2s(box[2],box[1]); g2.save(); g2.strokeStyle=C.accent; g2.lineWidth=2; g2.setLineDash([9,6]); g2.strokeRect(x0,y0,x1-x0,y1-y0); g2.restore(); } P.only=e.id; P.nophoto=true; drawEnt(e,entColor(e),null); });
+  for(const m of P.imgs.values()) if(m&&m.close) m.close(); return c;
 }
 const toBlobP=(c,m,q)=>new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error('記憶體不足，無法產生圖片')),m,q));
 /* 最小 PDF 產生器：每頁一張 JPEG，依比例置中在 A4／A3 紙上 */
@@ -3157,11 +3245,34 @@ async function photoPage(e,it){
   c.width=w; c.height=h+110; const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,w,h+110); g.drawImage(img,(w-img.width*k)/2,0,img.width*k,h); if(img.close) img.close();
   g.fillStyle='#111820'; g.font='600 34px '+CFONT; g.fillText(memoLabel(e),8,h+46,w-16); g.fillStyle='#5a6873'; g.font='500 24px '+CFONT; g.fillText(`${new Date(it.t||e.t).toLocaleString('zh-TW')}　X ${fmt(e.x)}　Y ${fmt(e.y)}`,8,h+88,w-16); return pageOf(c,false);
 }
+/* 備忘頁：左上整張圖面與位置、左下局部放大、右邊照片；之後每張照片再各附一頁大圖 */
+/* 局部放大範圍：從小範圍開始放大，直到框內看得到足夠的圖形 */
+function memoZoomBox(e,span){ if(!(span>1e-9)) return [e.x-50,e.y-31,e.x+50,e.y+31]; let hw=span*.04, B; const L=[]; for(const l of [XS.ents,doc.ents]) for(const q of l) if(q.type!=='memo'&&visible(q)) L.push(bbC(q));
+  for(;;){ const hh=hw/1.62; B=[e.x-hw,e.y-hh,e.x+hw,e.y+hh]; if(hw>=span*.3) return B; let n=0; for(const b of L){ if(b[2]<B[0]||b[0]>B[2]||b[3]<B[1]||b[1]>B[3]||(b[0]<B[0]&&b[1]<B[1]&&b[2]>B[2]&&b[3]>B[3])) continue; if(++n>=12) return B; } hw*=1.35; } }
+async function memoPages(L){
+  const out=[], CWD=1170, base=await drawingCanvas('all',2340,{memo:'none',ar:1.62,k:1.5}), eb=extentsBox(), span=eb?Math.max(eb[2]-eb[0],eb[3]-eb[1]):0;
+  for(const e of L){
+    const ph=memoOf(e,'photo'), vo=memoOf(e,'voice'), box=memoZoomBox(e,span), zc=await drawingCanvas(box,2340,{memo:'none',ar:1.62,k:1.5}); zc.pin(zc,e);
+    const full=document.createElement('canvas'); full.width=base.width; full.height=base.height; full.getContext('2d').drawImage(base,0,0); base.pin(full,e,box);
+    const PW=2400,PH=1654,c=document.createElement('canvas'); c.width=PW; c.height=PH; const g=c.getContext('2d'), T=(t,x,y,f,col,mw)=>{ g.font=f+' '+CFONT; g.fillStyle=col; g.fillText(t,x,y,mw); }; g.fillStyle='#fff'; g.fillRect(0,0,PW,PH);
+    g.font='700 50px '+CFONT; const one=`現場備忘 ${memoLabel(e)}`, fits=g.measureText(one).width<=1700, ln=[]; if(!fits){ g.font='600 38px '+CFONT; let s=''; for(const ch of e.s){ if(g.measureText(s+ch).width>PW-8){ ln.push(s); s=''; } s+=ch; } if(s) ln.push(s); }
+    T(fits?one:`現場備忘 #${e.no||''}`,4,52,'700 50px','#111820',1700); ln.forEach((s,i)=>T(s,4,106+i*50,'600 38px','#111820')); const dy=ln.length*50; g.textAlign='right'; T(docName(),PW-4,50,'500 32px','#5a6873',650); g.textAlign='left';
+    T(`${new Date(e.t||Date.now()).toLocaleString('zh-TW')}　位置 X ${fmt(e.x)}　Y ${fmt(e.y)}　${memoSum(e)}`,4,106+dy,'500 32px','#5a6873',PW-8); g.fillStyle='#c4661a'; g.fillRect(0,126+dy,PW,5);
+    const fr=(im,t,x,y,w,h)=>{ T(t,x,y+30,'600 30px','#111820',w); y+=44; h-=44; const k=Math.min(w/im.width,h/im.height), a=im.width*k,b=im.height*k; g.drawImage(im,x+(w-a)/2,y+(h-b)/2,a,b); g.strokeStyle='#c9d1d6'; g.lineWidth=2; g.strokeRect(x+1,y+1,w-2,h-2); };
+    const Y0=146+dy, HH=Math.floor((PH-Y0-20)/2), RX=PW-CWD;
+    if(ph.length){ fr(full,'圖面位置（虛線框＝局部放大範圍）',0,Y0,CWD,HH); fr(zc,'局部放大',0,Y0+HH+16,CWD,HH);
+      const S=ph.slice(0,4), n=S.length, col=n>2?2:1, row=n>1?2:1, vh=vo.length?70:0, w=(CWD-(col-1)*16)/col, h=(PH-Y0-vh-(row-1)*16)/row;
+      for(let i=0;i<n;i++){ const x=RX+(i%col)*(w+16), y=Y0+Math.floor(i/col)*(h+16); let im=null; try{ im=await loadBmp(S[i].id,1600); }catch(_){} if(im){ fr(im,`照片 ${i+1}`+(i===3&&ph.length>4?`（其餘 ${ph.length-4} 張見後頁）`:''),x,y,w,h); if(im.close) im.close(); } else T(`照片 ${i+1}：檔案不在這台裝置上`,x,y+30,'600 30px','#c84a4a',w); } }
+    else { fr(full,'圖面位置（虛線框＝局部放大範圍）',0,Y0,CWD,PH-Y0-90); fr(zc,'局部放大',RX,Y0,CWD,PH-Y0-90); }
+    if(vo.length) T(`錄音 ${vo.length} 段（${vo.map(v=>mmss(v.dur||0)).join('、')}），請另外分享錄音檔或專案檔`,RX,PH-20,'500 28px','#5a6873',CWD);
+    out.push(await pageOf(c,false)); for(const it of ph){ let p=null; try{ p=await photoPage(e,it); }catch(_){} if(p) out.push(p); }
+    zc.width=full.width=c.width=1; await new Promise(r=>setTimeout(r)); }
+  base.width=1; return out;
+}
 async function buildFile(fmtk,area){
   const n=docName();
   if(fmtk==='png') return new File([await toBlobP(await drawingCanvas(area,3000),'image/png')],n+'.png',{type:MIME.png});
-  if(fmtk==='pdf'){ const pages=[await pageOf(await drawingCanvas(area,4000),true)];
-    for(const e of doc.ents) if(e.type==='memo'&&visible(e)) for(const it of e.items||[]) if(it.k==='photo'){ const p=await photoPage(e,it); if(p) pages.push(p); }
+  if(fmtk==='pdf'){ const pages=[await pageOf(await drawingCanvas(area,4000),true)], L=memosOut(); if(L.length) pages.push(...await memoPages(L));
     return new File([await makePdf(pages)],n+'.pdf',{type:MIME.pdf}); }
   if(fmtk==='dxf') return new File([toDXF()],n+'.dxf',{type:MIME.dxf});
   return new File([await projectJson()],n+'.json',{type:MIME.json});
@@ -3196,8 +3307,8 @@ async function doShare(kind){
 }
 function openShare(get,name){
   if($('#dMenu').open) $('#dMenu').close(); SHGET=typeof get==='function'?get:null; READY=null; $('#shNote').textContent=SHGET?name:'';
-  $('#shFmt').hidden=$('#shArea').hidden=!!SHGET; const np=doc.ents.reduce((a,e)=>a+(e.type==='memo'?memoHas(e,'photo'):0),0);
-  $('#shPdfNote').textContent='對方不用裝 CAD 就能看。'+(np?`後面會附上 ${np} 張現場照片與說明。`:''); shArea();
+  $('#shFmt').hidden=$('#shArea').hidden=!!SHGET; const np=memosOut().length;
+  $('#shPdfNote').textContent='對方不用裝 CAD 就能看。'+(np?`後面會附上 ${np} 則現場備忘（圖面、位置與照片）。`:''); shArea();
   const bx=$('#shBtns'); bx.innerHTML=''; const B=(t,k,c)=>{ const b=document.createElement('button'); b.className='btn '+(c||''); b.textContent=t; b.addEventListener('click',()=>doShare(k)); bx.appendChild(b); };
   if(NATIVE&&NATIVE.fileBegin){ B('LINE','line','primary'); B('Email','email','primary'); B('其他 App','any'); } else B('分享（LINE、郵件…）','any','primary');
   B('儲存檔案','save'); $('#dShare').showModal();
@@ -3206,11 +3317,8 @@ function shArea(){ const v=document.querySelector('input[name=shf]:checked').val
   if(!SHGET) $('#shNote').textContent=(v==='dxf'||v==='json')&&XS.ents.length>XLIMIT?`底圖有 ${XS.ents.length.toLocaleString()} 個物件，超過手機能輸出的量，這個格式只包含你畫的物件與備忘。`:''; }
 $('#shFmt').addEventListener('change',shArea);
 $('#mShare').addEventListener('click',()=>openShare());
-async function shareMemo(e){ if(!e) return; const ph=(e.items||[]).filter(i=>i.k==='photo'), all=e.items||[]; if(!all.length) return toast('這則備忘沒有照片或錄音');
-  const base=`${docName()}-備忘${e.no||''}`;
-  if(all.length===1){ const a=await attGet(all[0].id); if(!a) return toast('檔案不在這台裝置上'); const x=all[0].k==='photo'?'.jpg':/mp4/.test(a.mime)?'.m4a':'.webm'; return openShare(async()=>new File([a.buf],base+x,{type:a.mime.split(';')[0]}),`分享 ${base+x}`); }
-  if(ph.length) return openShare(async()=>{ const P=[]; for(const it of ph){ const p=await photoPage(e,it); if(p) P.push(p); } return new File([await makePdf(P)],base+'.pdf',{type:MIME.pdf}); },`分享 ${ph.length} 張照片（合併成 PDF）${all.length>ph.length?'；錄音不含在內，請改用專案檔分享':''}`);
-  toast('有多段錄音時，請用「分享 → 掌上製圖專案檔」一次交給對方',5000); }
+function shareAtt(e,it){ openShare(async()=>{ const a=await attGet(it.id); if(!a) throw new Error('檔案不在這台裝置上'); return new File([a.buf],`${docName()}-備忘${e.no||''}`+(it.k==='photo'?'.jpg':/mp4/.test(a.mime)?'.m4a':'.webm'),{type:a.mime.split(';')[0]}); },it.k==='photo'?'分享這張照片':'分享這段錄音'); }
+function shareMemo(e){ if(!e) return; const v=memoHas(e,'voice'); openShare(async()=>new File([await makePdf(await memoPages([e]))],`${docName()}-備忘${e.no||''}.pdf`,{type:MIME.pdf}),'分享這則備忘的 PDF：圖面、備忘位置與照片'+(v?'。錄音放不進 PDF，請用錄音旁的「分享錄音」另外傳送':'')); }
 
 /* ---------- 雲端硬碟 ----------
    Google Drive／Dropbox／OneDrive：用使用者自己申請的「用戶端 ID」登入（公開識別碼，不需要也不要填密鑰）。
