@@ -141,6 +141,7 @@ dialog::backdrop{background:rgb(10 14 18 / .45)}
 .photo{width:100%;max-width:none;height:100%;max-height:none;border-radius:0;background:#0b0e11;margin:0;overflow:hidden}
 .photo .pv{width:100%;height:100%;overflow:auto;display:flex}
 .photo img{margin:auto;max-width:100%;max-height:100%;cursor:zoom-in}
+.mst{display:inline-block;font-style:normal;font-weight:600;color:#fff;border-radius:5px;padding:1px 7px}
 .mloc{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}
 .mloc label{display:block;min-width:0;font-size:13px;color:var(--muted)}
 .mloc .txt{margin-top:3px;color:var(--text)}
@@ -377,7 +378,9 @@ textarea{width:100%;height:200px;border:1px solid var(--rule);border-radius:8px;
       <label>柱位<input class="txt" id="mmCo" list="dlCo" placeholder="例如 C5 或 B／3" autocomplete="off" maxlength="30"></label>
       <label>區域／空間<input class="txt" id="mmAr" list="dlAr" placeholder="例如 機房" autocomplete="off" maxlength="40"></label>
       <label><input class="txt mxn" id="mmXn" aria-label="自訂欄位名稱" placeholder="自訂欄位名稱" autocomplete="off" maxlength="12"><input class="txt" id="mmXv" list="dlXv" aria-label="自訂欄位內容" placeholder="內容" autocomplete="off" maxlength="40"></label>
-      <datalist id="dlFl"></datalist><datalist id="dlCo"></datalist><datalist id="dlAr"></datalist><datalist id="dlXv"></datalist>
+      <label>負責單位<input class="txt" id="mmUn" list="dlUn" placeholder="例如 水電" autocomplete="off" maxlength="30"></label>
+      <label>處理狀態<select class="txt" id="mmSt"><option value="">未設定</option><option>待處理</option><option>處理中</option><option>已完成</option><option>不需處理</option></select></label>
+      <datalist id="dlUn"></datalist><datalist id="dlFl"></datalist><datalist id="dlCo"></datalist><datalist id="dlAr"></datalist><datalist id="dlXv"></datalist>
     </div>
     <input class="txt" id="mmText" placeholder="文字說明，例如：此處與圖面不符" aria-label="文字說明" autocomplete="off" maxlength="200">
     <div class="mitems" id="mmItems"></div>
@@ -1563,7 +1566,7 @@ function toDXF(){
       case 'arc': head('ARC',l,e);p(10,e.cx);p(20,e.cy);p(30,0);p(40,e.r);p(50,normA(e.a1)*180/Math.PI);p(51,normA(e.a2)*180/Math.PI); break;
       case 'text': text(l,e,e); break;
       case 'memo': { /* DXF 放不下照片與錄音：輸出位置圓圈與說明文字 */
-        const h=doc.textH||2.5; head('CIRCLE',l,e);p(10,e.x);p(20,e.y);p(30,0);p(40,h/2); text(l,e,{x:e.x+h,y:e.y,h,s:memoLabel(e)+(e.s&&memoLoc(e).length?'（'+memoLocStr(e)+'）':'')}); break; }
+        const h=doc.textH||2.5; head('CIRCLE',l,e);p(10,e.x);p(20,e.y);p(30,0);p(40,h/2); text(l,e,{x:e.x+h,y:e.y,h,s:memoLabel(e)+((a=>a.length?'（'+infoStr(a)+'）':'')(e.s?memoInfo(e):memoMgt(e)))}); break; }
       case 'hatch': /* R12 沒有 HATCH：實心轉成 SOLID 梯形，圖樣轉成裁切後的 LINE */
         if(e.solid||!e.pat||!e.pat.length){ for(const q of scanTraps(e.loops)){head('SOLID',l,e);p(10,q[0][0]);p(20,q[0][1]);p(30,0);p(11,q[1][0]);p(21,q[1][1]);p(31,0);p(12,q[3][0]);p(22,q[3][1]);p(32,0);p(13,q[2][0]);p(23,q[2][1]);p(33,0);} }
         else { let cnt=0; for(const pt of e.pat){ if(patLineRuns(e,pt,(o,u,t0,t1)=>{ dashRuns(t0,t1,pt.dash||[],(a,b)=>{line(l,e,o[0]+u[0]*a,o[1]+u[1]*a,o[0]+u[0]*b,o[1]+u[1]*b); cnt++;}); return cnt<200000; })===false) break; } }
@@ -3050,7 +3053,11 @@ const MEMOLAY='現場備忘';
 /* 位置欄位：樓層、柱位、區域，加上一個可自訂名稱的欄位 */
 const MLOC=[['fl','#mmFl','樓層'],['co','#mmCo','柱位'],['ar','#mmAr','區域'],['xv','#mmXv','']];
 const memoLoc=e=>MLOC.filter(([k])=>e[k]).map(([k,,n])=>[n||e.xn||'其他',String(e[k])]);
-const memoLocStr=e=>memoLoc(e).map(q=>q.join(' ')).join('・');
+const MMGT=[['un','#mmUn','負責單位'],['st','#mmSt','處理狀態']], MFLD=[...MLOC,...MMGT];
+const STCOL={'待處理':'#c0392b','處理中':'#b36b00','已完成':'#2e7d46','不需處理':'#5a6873'};
+const memoMgt=e=>MMGT.filter(([k])=>e[k]).map(([k,,n])=>[n,String(e[k])]);
+const memoInfo=e=>[...memoLoc(e),...memoMgt(e)], infoStr=a=>a.map(q=>q.join(' ')).join('・');
+const memoLocStr=e=>infoStr(memoLoc(e));
 const memoLabel=e=>`#${e.no||''}${e.s?' '+e.s:memoLoc(e).length?' '+memoLoc(e).map(q=>q[1]).join(' '):''}`;
 const memoHas=(e,k)=>(e.items||[]).filter(i=>i.k===k).length;
 const memoSum=e=>[memoHas(e,'photo')?`${memoHas(e,'photo')} 張照片`:'',memoHas(e,'voice')?`${memoHas(e,'voice')} 段錄音`:''].filter(Boolean).join('、')||'文字';
@@ -3141,13 +3148,13 @@ function newMemo(p){ setTool('select'); let no=0; for(const e of doc.ents) if(e.
   MM={draft:{type:'memo',x:p[0],y:p[1],no:no+1,s:'',t:Date.now(),items:[]}}; showMemo(); }
 function openMemo(id){ MM={id}; showMemo(); }
 function mmChange(fn){ if(!MM) return; if(MM.id){ edit(()=>{ const e=mmEnt(); if(e) fn(e); }); }
-  else { const d=MM.draft; fn(d); if(d.s||d.items.length||memoLoc(d).length){ edit(()=>{ d.layer=memoLayer(); d.id=doc.nextId++; doc.ents.push(d); }); MM={id:d.id}; } } requestRender(); }
+  else { const d=MM.draft; fn(d); if(d.s||d.items.length||memoInfo(d).length){ edit(()=>{ d.layer=memoLayer(); d.id=doc.nextId++; doc.ents.push(d); }); MM={id:d.id}; } } requestRender(); }
 function showMemo(){ const e=mmEnt(); if(!e) return; sel.clear(); $('#mmText').value=e.s||'';
-  const old=doc.ents.filter(x=>x.type==='memo').sort((a,b)=>(b.t||0)-(a.t||0)); for(const [k,q] of MLOC){ $(q).value=e[k]||''; document.getElementById($(q).getAttribute('list')).innerHTML=[...new Set(old.map(x=>x[k]).filter(Boolean))].slice(0,30).map(v=>`<option value="${esc(v)}"></option>`).join(''); }
+  const old=doc.ents.filter(x=>x.type==='memo').sort((a,b)=>(b.t||0)-(a.t||0)); for(const [k,q] of MFLD){ $(q).value=e[k]||''; if(k==='st'){ if(e.st&&$(q).value!==e.st){ $(q).add(new Option(e.st,e.st)); $(q).value=e.st; } continue; } document.getElementById($(q).getAttribute('list')).innerHTML=[...new Set(old.map(x=>x[k]).filter(Boolean))].slice(0,30).map(v=>`<option value="${esc(v)}"></option>`).join(''); }
   $('#mmXn').value=e.xn||settings.memoXn||''; renderMemo(); if(!$('#dMemo').open) $('#dMemo').showModal(); refreshUI(); }
 async function renderMemo(){
   const e=mmEnt(); if(!e) return; const ro=!!MM.id&&isLocked(e);
-  $('#mmTitle').textContent=`現場備忘 #${e.no||''}`; for(const q of ['#mmText','#mmXn',...MLOC.map(m=>m[1])]) $(q).disabled=ro; $('#mmDel').hidden=ro||!MM.id; $('#mmShare').hidden=!MM.id; $('#mmMove').hidden=ro||!MM.id;
+  $('#mmTitle').textContent=`現場備忘 #${e.no||''}`; for(const q of ['#mmText','#mmXn',...MFLD.map(m=>m[1])]) $(q).disabled=ro; $('#mmDel').hidden=ro||!MM.id; $('#mmShare').hidden=!MM.id; $('#mmMove').hidden=ro||!MM.id;
   for(const q of ['#mmCam','#mmPic']) document.querySelector(`label[for="${q.slice(1)}"]`).hidden=ro; $('#mmRec').hidden=ro;
   $('#mmNote').textContent=`${fdate(e.t||Date.now())}・位置 X ${fmt(e.x)}　Y ${fmt(e.y)}`+(ro?'・圖層已鎖定，只能檢視':MM.id?'':'・填寫任一欄位，或加入照片、錄音後才會存到圖面');
   const box=$('#mmItems'), rows=[];
@@ -3180,7 +3187,7 @@ $('#phSize').addEventListener('change',async ev=>{ const side=+ev.target.value, 
 $('#phShare').addEventListener('click',()=>{ const [e,it]=pvFind(); if(it){ $('#dPhoto').close(); shareAtt(e,it); } });
 const mmss=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
 $('#phImg').addEventListener('click',()=>$('#dPhoto').classList.toggle('zoom')); $('#dPhoto').addEventListener('close',()=>{ PV=null; });
-for(const [k,q] of MLOC) $(q).addEventListener('change',()=>{ const v=$(q).value.trim(), e=mmEnt(); if(!e||(e[k]||'')===v) return; const xn=$('#mmXn').value.trim(); mmChange(x=>{ if(v) x[k]=v; else delete x[k]; if(k==='xv'){ if(v&&xn) x.xn=xn; else delete x.xn; } }); renderMemo(); });
+for(const [k,q] of MFLD) $(q).addEventListener('change',()=>{ const v=$(q).value.trim(), e=mmEnt(); if(!e||(e[k]||'')===v) return; const xn=$('#mmXn').value.trim(); mmChange(x=>{ if(v) x[k]=v; else delete x[k]; if(k==='xv'){ if(v&&xn) x.xn=xn; else delete x.xn; } }); renderMemo(); });
 $('#mmXn').addEventListener('change',()=>{ const v=$('#mmXn').value.trim(), e=mmEnt(); settings.memoXn=v; saveSettings(); if(!e||!e.xv||(e.xn||'')===v) return; mmChange(x=>{ if(v) x.xn=v; else delete x.xn; }); });
 $('#mmText').addEventListener('change',()=>{ const v=$('#mmText').value.trim(), e=mmEnt(); if(!e||(e.s||'')===v) return; mmChange(x=>{ x.s=v; }); renderMemo(); });
 $('#dMemo').addEventListener('close',()=>{ if(REC) recStop(); document.querySelectorAll('#mmItems audio').forEach(a=>a.pause()); refreshUI(); });
@@ -3224,7 +3231,7 @@ document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==
 /* 清單 */
 function openMemos(){ if($('#dMenu').open) $('#dMenu').close(); const box=$('#msList'), L=doc.ents.filter(e=>e.type==='memo').sort((a,b)=>(a.no||0)-(b.no||0)); box.innerHTML='';
   if(!L.length) box.innerHTML='<p class="note">這張圖還沒有現場備忘。在工具列按「現場備忘」，再點圖面位置即可加入。</p>';
-  for(const e of L){ const row=document.createElement('div'); row.className='xrow'; row.innerHTML=`<div class="xinfo"><b>${esc(memoLabel(e))}</b>${memoLoc(e).length?`<span class="xst" style="color:var(--text)">${esc(memoLocStr(e))}</span>`:''}<span class="xst">${esc(memoSum(e))}・${fdate(e.t||0)}</span></div><div class="xbtns"></div>`;
+  for(const e of L){ const row=document.createElement('div'); row.className='xrow'; row.innerHTML=`<div class="xinfo"><b>${esc(memoLabel(e))}</b>${memoLoc(e).length?`<span class="xst" style="color:var(--text)">${esc(memoLocStr(e))}</span>`:''}${memoMgt(e).length?`<span class="xst" style="color:var(--text)">${e.un?'負責單位 '+esc(e.un)+'&nbsp; ':''}${e.st?`<i class="mst" style="background:${STCOL[e.st]||'#5a6873'}">${esc(e.st)}</i>`:''}</span>`:''}<span class="xst">${esc(memoSum(e))}・${fdate(e.t||0)}</span></div><div class="xbtns"></div>`;
     const bx=row.querySelector('.xbtns'), B=(t,fn)=>{ const b=document.createElement('button'); b.textContent=t; b.addEventListener('click',fn); bx.appendChild(b); };
     B('看位置',()=>{ $('#dMemos').close(); const l=doc.layers[e.layer]; if(l&&!layShown(l)) layEdit(()=>{ l.on=true; l.frozen=false; }); pushView(); view.x=e.x; view.y=e.y; requestRender(); });
     B('開啟',()=>{ $('#dMemos').close(); openMemo(e.id); }); box.appendChild(row); }
@@ -3287,7 +3294,7 @@ function jpgInfo(u){ if(!(u[0]===0xFF&&u[1]===0xD8)) return null; for(let i=2;i+
 async function photoJpg(id){ const a=await attGet(id); if(!a) return null; const u=new Uint8Array(a.buf), q=jpgInfo(u); if(q&&q.w>0&&q.h>0&&Math.max(q.w,q.h)<=2100) return {jpg:u,w:q.w,h:q.h,key:id}; const k='P'+id; let v=await tmpGet(k); if(!v){ const c=await loadBmp(id,2048); let d=c; if(!(c instanceof HTMLCanvasElement)){ d=document.createElement('canvas'); d.width=c.width; d.height=c.height; d.getContext('2d').drawImage(c,0,0); c.close(); } v=await jpgOf(d); await tmpPut(k,v); } return Object.assign({key:id},v); }
 /* 照片大圖頁：照片＋編號、說明、時間、位置 */
 async function photoPage(e,it,ph){
-  const k=Math.min(1,1600/Math.max(ph.w,ph.h)), iw=Math.round(ph.w*k), h=Math.round(ph.h*k), w=Math.max(900,iw), loc=memoLocStr(e), ch=loc?152:110, c=document.createElement('canvas'); c.width=w; c.height=ch; const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,w,ch); if(loc){ g.fillStyle='#8a4a14'; g.font='600 30px '+CFONT; g.fillText(loc,8,132,w-16); }
+  const k=Math.min(1,1600/Math.max(ph.w,ph.h)), iw=Math.round(ph.w*k), h=Math.round(ph.h*k), w=Math.max(900,iw), cap=[memoLocStr(e),infoStr(memoMgt(e))].filter(Boolean), ch=110+cap.length*42, c=document.createElement('canvas'); c.width=w; c.height=ch; const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,w,ch); g.fillStyle='#8a4a14'; g.font='600 30px '+CFONT; cap.forEach((t,i)=>g.fillText(t,8,132+i*42,w-16));
   g.fillStyle='#111820'; g.font='600 34px '+CFONT; g.fillText(memoLabel(e),8,46,w-16); g.fillStyle='#5a6873'; g.font='500 24px '+CFONT; g.fillText(`${new Date(it.t||e.t).toLocaleString('zh-TW')}　X ${fmt(e.x)}　Y ${fmt(e.y)}`,8,88,w-16); const t=await jpgOf(c);
   return {w,h:h+ch,imgs:[Object.assign({},ph,{x:(w-iw)/2,y:0,dw:iw,dh:h}),Object.assign(t,{x:0,y:h,dw:w,dh:ch})]};
 }
@@ -3315,7 +3322,8 @@ async function memoPages0(L,{out,onp,job}){
 }
 /* 備忘頁版面：說明太長自動換行，照片最多先放 4 張 */
 const PGW=2400,PGH=1654,PGC=1170;
-function memoHead(e){ const g=document.createElement('canvas').getContext('2d'); g.font='700 50px '+CFONT; const one=`現場備忘 ${memoLabel(e)}`, fits=g.measureText(one).width<=1700, ln=[]; if(!fits){ g.font='600 38px '+CFONT; let s=''; for(const ch of e.s){ if(g.measureText(s+ch).width>PGW-8){ ln.push(s); s=''; } s+=ch; } if(s) ln.push(s); } return {title:fits?one:`現場備忘 #${e.no||''}`,ln,loc:memoLoc(e),dy:ln.length*50+(memoLoc(e).length?70:0)}; }
+function memoHead(e){ const g=document.createElement('canvas').getContext('2d'); g.font='700 50px '+CFONT; const one=`現場備忘 ${memoLabel(e)}`, fits=g.measureText(one).width<=1700, ln=[]; if(!fits){ g.font='600 38px '+CFONT; let s=''; for(const ch of e.s){ if(g.measureText(s+ch).width>PGW-8){ ln.push(s); s=''; } s+=ch; } if(s) ln.push(s); } const chips=[]; let x=4,row=0; for(const [n,v] of memoInfo(e)){ g.font='500 30px '+CFONT; const nw=g.measureText(n).width; g.font='700 40px '+CFONT; const w=nw+g.measureText(v).width+50; if(x>4&&x+w>PGW-4){ x=4; row++; } chips.push({n,v,nw,w,x,row}); x+=w+16; }
+  return {title:fits?one:`現場備忘 #${e.no||''}`,ln,chips,dy:ln.length*50+(chips.length?chips[chips.length-1].row*70+70:0)}; }
 function memoLay(e,P){ const Y0=146+memoHead(e).dy, n=Math.min(4,P.length), col=n>2?2:1, row=n>1?2:1, vh=memoHas(e,'voice')?70:0, w=(PGC-(col-1)*16)/col, h=(PGH-Y0-vh-(row-1)*16)/row, R=[];
   for(let i=0;i<n;i++){ const x=PGW-PGC+(i%col)*(w+16), y=Y0+Math.floor(i/col)*(h+16), p=P[i], fh=h-44, q={x,y,w,h,p}; if(p){ const k=Math.min((w-6)/p.w,(fh-6)/p.h); q.iw=p.w*k; q.ih=p.h*k; q.ix=x+(w-q.iw)/2; q.iy=y+44+(fh-q.ih)/2; } R.push(q); } return R; }
 /* 左上整張圖面與位置、左下局部放大；右邊照片由 PDF 直接疊上原檔 */
@@ -3324,8 +3332,7 @@ async function memoSheet(e,P,lay,X,span,full){
   full.width=base.width; full.height=base.height; full.getContext('2d').drawImage(base,0,0); base.pin(full,e,box);
   const c=document.createElement('canvas'); c.width=PGW; c.height=PGH; const g=c.getContext('2d'), T=(t,x,y,f,col,mw)=>{ g.font=f+' '+CFONT; g.fillStyle=col; g.fillText(t,x,y,mw); }; g.fillStyle='#fff'; g.fillRect(0,0,PGW,PGH);
   const H0=memoHead(e), dy=H0.dy; T(H0.title,4,52,'700 50px','#111820',1700); H0.ln.forEach((s,i)=>T(s,4,106+i*50,'600 38px','#111820'));
-  if(H0.loc.length){ const y=72+H0.ln.length*50; g.font='700 40px '+CFONT; const vw=H0.loc.map(q=>g.measureText(q[1]).width); g.font='500 30px '+CFONT; const nw=H0.loc.map(q=>g.measureText(q[0]).width), tot=vw.reduce((a,b)=>a+b,0)+nw.reduce((a,b)=>a+b,0)+H0.loc.length*66, k=Math.min(1,(PGW-8)/tot); let x=4;
-    g.save(); g.translate(4,0); g.scale(k,1); g.translate(-4,0); H0.loc.forEach((q,i)=>{ const w=nw[i]+vw[i]+50; g.fillStyle='#fdf1e4'; g.fillRect(x,y,w,58); g.strokeStyle='#c4661a'; g.lineWidth=2; g.strokeRect(x+1,y+1,w-2,56); T(q[0],x+16,y+40,'500 30px','#8a4a14'); T(q[1],x+30+nw[i],y+43,'700 40px','#111820'); x+=w+16; }); g.restore(); } g.textAlign='right'; T(docName(),PGW-4,50,'500 32px','#5a6873',650); g.textAlign='left';
+  for(const q of H0.chips){ const y=72+H0.ln.length*50+q.row*70, sc=q.n==='處理狀態'?STCOL[q.v]||'#5a6873':null; g.fillStyle=sc||'#fdf1e4'; g.fillRect(q.x,y,q.w,58); g.strokeStyle=sc||'#c4661a'; g.lineWidth=2; g.strokeRect(q.x+1,y+1,q.w-2,56); T(q.n,q.x+16,y+40,'500 30px',sc?'#fff':'#8a4a14'); T(q.v,q.x+30+q.nw,y+43,'700 40px',sc?'#fff':'#111820'); }
   T(`${new Date(e.t||Date.now()).toLocaleString('zh-TW')}　位置 X ${fmt(e.x)}　Y ${fmt(e.y)}　${memoSum(e)}`,4,106+dy,'500 32px','#5a6873',PGW-8); g.fillStyle='#c4661a'; g.fillRect(0,126+dy,PGW,5);
   const box1=(t,x,y,w,h)=>{ T(t,x,y+30,'600 30px','#111820',w); g.strokeStyle='#c9d1d6'; g.lineWidth=2; g.strokeRect(x+1,y+45,w-2,h-46); }, fr=(im,t,x,y,w,h)=>{ const k=Math.min(w/im.width,(h-44)/im.height), a=im.width*k,b=im.height*k; g.drawImage(im,x+(w-a)/2,y+44+(h-44-b)/2,a,b); box1(t,x,y,w,h); };
   const Y0=146+dy, HH=Math.floor((PGH-Y0-20)/2), RX=PGW-PGC;
