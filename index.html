@@ -141,6 +141,8 @@ dialog::backdrop{background:rgb(10 14 18 / .45)}
 .photo{width:100%;max-width:none;height:100%;max-height:none;border-radius:0;background:#0b0e11;margin:0;overflow:hidden}
 .photo .pv{width:100%;height:100%;overflow:auto;display:flex}
 .photo img{margin:auto;max-width:100%;max-height:100%;cursor:zoom-in}
+#shBar{width:100%;height:8px;accent-color:var(--accent)}
+.btn:disabled{opacity:.45}
 #msList .xinfo b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .pbar{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:center;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:rgb(0 0 0 / .72);color:#fff;font-size:13px}
 .pbar select,.pbar .btn{min-height:38px;width:auto;padding:0 12px}
@@ -373,6 +375,7 @@ textarea{width:100%;height:200px;border:1px solid var(--rule);border-radius:8px;
       <label class="btn" for="mmPic">從相簿選</label>
       <button class="btn" id="mmRec">錄音</button>
       <button class="btn" id="mmShare">分享這則備忘</button>
+      <button class="btn" id="mmMove">移動位置</button>
     </div>
     <input type="file" id="mmCam" accept="image/*" capture="environment" hidden>
     <input type="file" id="mmPic" accept="image/*" multiple hidden>
@@ -417,7 +420,8 @@ textarea{width:100%;height:200px;border:1px solid var(--rule);border-radius:8px;
     </div>
     <div class="field" id="shArea"><label for="shView">範圍</label><select id="shView" style="width:160px"><option value="all">整張圖</option><option value="view">目前畫面</option></select></div>
     <div class="grid2" id="shBtns"></div>
-    <p class="note" id="shNote"></p>
+    <progress id="shBar" hidden></progress>
+    <p class="note" id="shNote" role="status"></p>
   </div>
 </dialog>
 
@@ -514,8 +518,8 @@ function sampleDoc(){
 let idbConn=null;
 function idbOpen(){ if(idbConn) return Promise.resolve(idbConn);
   /* 第 3 版資料庫：kv＝目前圖面；files＝圖檔資料庫目錄；blobs＝已解析圖檔的二進位內容；atts＝現場照片與錄音 */
-  return new Promise((res,rej)=>{ try{ const r=indexedDB.open('pocketcad',3);
-    r.onupgradeneeded=()=>{ const db=r.result; for(const s of ['kv','files','blobs','atts']) if(!db.objectStoreNames.contains(s)) db.createObjectStore(s); };
+  return new Promise((res,rej)=>{ try{ const r=indexedDB.open('pocketcad',4);
+    r.onupgradeneeded=()=>{ const db=r.result; for(const s of ['kv','files','blobs','atts','tmp']) if(!db.objectStoreNames.contains(s)) db.createObjectStore(s); };
     r.onsuccess=()=>{idbConn=r.result; idbConn.onversionchange=()=>{try{idbConn.close();}catch(_){} idbConn=null;}; res(idbConn);}; r.onerror=()=>rej(r.error); }catch(e){rej(e);} }); }
 async function idbGet(k,st){ st=st||'kv'; const db=await idbOpen(); return new Promise((res,rej)=>{ const q=db.transaction(st,'readonly').objectStore(st).get(k); q.onsuccess=()=>res(q.result); q.onerror=()=>rej(q.error); }); }
 async function idbPut(k,v,st){ st=st||'kv'; const db=await idbOpen(); return new Promise((res,rej)=>{ const t=db.transaction(st,'readwrite'); t.objectStore(st).put(v,k); t.oncomplete=()=>res(); t.onerror=()=>rej(t.error); t.onabort=()=>rej(t.error); }); }
@@ -915,7 +919,7 @@ const TOOLS=[
  ['text','文字'],['dim','標註'],['hatch','填充'],['dist','量測'],'|',
  ['move','移動'],['copy','複製'],['rotate','旋轉'],['scale','縮放'],['mirror','鏡射'],['offset','偏移'],['match','複製性質'],['erase','刪除']
 ];
-const TNAME=Object.fromEntries(TOOLS.filter(t=>t!=='|')); TNAME.zoomw='框選放大'; TNAME.lisp='LISP'; TNAME.laypick='圖層工具';
+const TNAME=Object.fromEntries(TOOLS.filter(t=>t!=='|')); TNAME.zoomw='框選放大'; TNAME.memomove='移動備忘'; TNAME.lisp='LISP'; TNAME.laypick='圖層工具';
 const MODS=['move','copy','rotate','scale','mirror','erase'];
 function buildTools(){
   const nav=$('#tools');
@@ -964,6 +968,7 @@ function addPoint(p){
     case 'arc': P.push(p); if(P.length===3){const a=arc3(P[0],P[1],P[2]); T.pts=[]; if(a) addEnt(a); else toast('三點共線，無法建立圓弧');} break;
     case 'text': T.pts=[p]; T.phase='txt'; focusCmd(true); break;
     case 'memo': newMemo(p); return;
+    case 'memomove': { const id=T.data.id; setTool('select'); memoMoveTo(id,p); return; }
     case 'dim': P.push(p); if(P.length===3){const [a,b]=P; T.pts=[]; if(D2(a,b)<1e-9){toast('兩點重合，無法標註');break;}
       addEnt({type:'dim',x1:a[0],y1:a[1],x2:b[0],y2:b[1],ox:p[0],oy:p[1],h:doc.textH*0.8});} break;
     case 'lisp': lispPoint(p); return;
@@ -1114,6 +1119,7 @@ function drawPreview(){
     case 'line': case 'dist': if(last) ghost({type:'line',x1:last[0],y1:last[1],x2:c[0],y2:c[1]}); break;
     case 'pline': if(P.length) ghost({type:'pline',pts:[...P,c]}); break;
     case 'rect': if(last) ghost({type:'pline',closed:true,pts:[[last[0],last[1]],[c[0],last[1]],[c[0],c[1]],[last[0],c[1]]]}); break;
+    case 'memo': case 'memomove': { const m=T.id==='memomove'&&doc.ents.find(e=>e.id===T.data.id); ctx.globalAlpha=.75; drawMemo(m?Object.assign({},m,{x:c[0],y:c[1]}):{type:'memo',x:c[0],y:c[1],no:'新',s:'',items:[]},null,null); ctx.globalAlpha=1; } break;
     case 'zoomw': if(last){ const [ax,ay]=w2s(...last),[bx,by]=w2s(...c); ctx.strokeStyle=C.accent; ctx.lineWidth=1.5; ctx.setLineDash([6,4]); ctx.strokeRect(ax,ay,bx-ax,by-ay); ctx.setLineDash([]); } break;
     case 'circle': if(last){ghost({type:'circle',cx:last[0],cy:last[1],r:D2(last,c)}); helper(last,c);} break;
     case 'arc': if(P.length===1) helper(last,c); if(P.length===2){const a=arc3(P[0],P[1],c); if(a) ghost(a);} break;
@@ -1198,7 +1204,7 @@ function render(){
 /* ---------- 指標輸入 ---------- */
 function updateCursor(sx,sy,touch){
   const oy=(touch&&settings.offset&&needsPoint())?-72:0; let w=s2w(sx,sy+oy), k=null;
-  if(needsPoint()&&T.id!=='zoomw'){
+  if(needsPoint()&&!['zoomw','memo','memomove'].includes(T.id)){   /* 備忘可放在任意位置，不套用鎖點、格點與正交 */
     const sn=findSnap(w,(touch?22:12)/view.z);
     if(sn){w=[sn.x,sn.y];k=sn.k;}
     else{
@@ -1216,6 +1222,7 @@ cv.addEventListener('pointerdown',ev=>{
   ev.preventDefault(); try{cv.setPointerCapture(ev.pointerId);}catch(_){}
   if(document.activeElement===$('#cmdIn')&&ev.pointerType!=='mouse'&&T.phase!=='txt') $('#cmdIn').blur();
   const p={x:ev.offsetX,y:ev.offsetY}; ptrs.set(ev.pointerId,p);
+  if(G&&G.type==='mdrag'){ G.e.x=G.ox; G.e.y=G.oy; }
   if(ptrs.size===2){const [a,b]=[...ptrs.values()]; G={type:'pinch',d0:hyp(a.x-b.x,a.y-b.y)||1,z0:view.z,wm:s2w((a.x+b.x)/2,(a.y+b.y)/2),v0:(G&&G.v0)||{x:view.x,y:view.y,z:view.z}}; return;}
   if(ptrs.size>2) return;
   if(ev.pointerType==='mouse'){
@@ -1224,6 +1231,7 @@ cv.addEventListener('pointerdown',ev=>{
   }
   const touch=ev.pointerType!=='mouse';
   if(needsPoint()){G={type:'aim',touch}; updateCursor(p.x,p.y,touch);}
+  else if(T.id==='select'&&!boxStart&&memoGrab(p.x,p.y)){ const e=memoGrab(p.x,p.y); G={type:'mdrag',e,ox:e.x,oy:e.y,sx0:p.x,sy0:p.y,moved:false,touch}; }   /* 已選取的備忘：直接拖曳圖釘 */
   else G={type:'tap',sx0:p.x,sy0:p.y,vx0:view.x,vy0:view.y,moved:false,touch,v0:{x:view.x,y:view.y,z:view.z}};
 });
 cv.addEventListener('pointermove',ev=>{
@@ -1231,6 +1239,7 @@ cv.addEventListener('pointermove',ev=>{
   if(!G){ if(ev.pointerType==='mouse') updateCursor(p.x,p.y,false); return; }
   if(G.type==='pinch'){ if(ptrs.size<2) return; const [a,b]=[...ptrs.values()],mx=(a.x+b.x)/2,my=(a.y+b.y)/2,z=clampZ(G.z0*hyp(a.x-b.x,a.y-b.y)/G.d0);
     view.z=z; view.x=G.wm[0]-(mx-W/2)/z; view.y=G.wm[1]+(my-H/2)/z; markMove(); requestRender(); return; }
+  if(G.type==='mdrag'){ if(!G.moved&&hyp(p.x-G.sx0,p.y-G.sy0)>6) G.moved=true; if(G.moved){ G.e.x=G.ox+(p.x-G.sx0)/view.z; G.e.y=G.oy-(p.y-G.sy0)/view.z; requestRender(); } return; }
   if(G.type==='tap'||G.type==='pan'){
     if(G.type==='tap'&&!G.moved&&hyp(p.x-G.sx0,p.y-G.sy0)>8) G.moved=true;
     if(G.type==='pan'||G.moved){view.x=G.vx0-(p.x-G.sx0)/view.z; view.y=G.vy0+(p.y-G.sy0)/view.z; markMove(); requestRender();}
@@ -1244,6 +1253,7 @@ function pUp(ev,cancelled){
   if(G.type==='pinch'){ if(viewChanged()) pushView(v0); G=ptrs.size?{type:'dead'}:null; return;}
   if(G.type==='dead'||G.type==='none'){ if(!ptrs.size) G=null; return; }
   if(ptrs.size) return;
+  if(G.type==='mdrag'){ const g=G, x=g.e.x, y=g.e.y; G=null; g.e.x=g.ox; g.e.y=g.oy; if(!cancelled){ if(g.moved) memoMoveTo(g.e.id,[x,y]); else tapAt(ev.offsetX,ev.offsetY,g.touch); } requestRender(); return; }
   const g=G; G=null; if((g.type==='pan'||(g.type==='tap'&&g.moved))&&viewChanged()) pushView(v0); if(cancelled) return;
   if(g.type==='aim'&&cursor) addPoint([cursor.x,cursor.y]);
   else if(g.type==='tap'&&!g.moved) tapAt(ev.offsetX,ev.offsetY,g.touch);
@@ -1361,7 +1371,8 @@ function toast(s,ms){const t=$('#toast'); t.textContent=s; t.classList.add('on')
 function promptText(){
   const n=T.pts.length;
   switch(T.id){
-    case 'memo': return '點選要加照片或錄音的位置，或按「放在畫面中央」';
+    case 'memo': return '點圖面任何位置加入備忘（不受鎖點限制）；按住可拖曳對準';
+    case 'memomove': return '點選備忘的新位置；按住可拖曳對準，按 ✕ 取消';
     case 'laypick': return `點選物件，就會${LAYACT[T.data.act||'off']}它所在的圖層；按 ✓ 結束`;
     case 'select': if(LRUN&&!LIN) return 'AutoLISP 程式執行中…（按 ✕ 中止）'; return boxStart?'點選對角點完成框選（往左拉為框交）':(sel.size?`已選取 ${sel.size} 個物件，可按下方工具修改`:'點物件選取・點空白處開始框選・拖曳平移・雙指縮放');
     case 'line': return n?'指定下一點，或輸入長度、@x,y、@長度<角度':'指定直線起點';
@@ -1389,7 +1400,7 @@ function refreshUI(){
   if(T.id==='select'){
     if(LRUN&&!LIN) B('✕ 中止 AutoLISP',lispCancel,'primary');
     if(boxStart) B('取消框選',cancel);
-    if(sel.size===1){ const m=selEnts()[0]; if(m&&m.type==='memo'){ B('開啟備忘',()=>openMemo(m.id),'primary'); if(memoHas(m,'photo')&&editable(m)){ B('照片縮小',()=>memoResize(m.id,.8)); B('照片放大',()=>memoResize(m.id,1.25)); } } }
+    if(sel.size===1){ const m=selEnts()[0]; if(m&&m.type==='memo'){ B('開啟備忘',()=>openMemo(m.id),'primary'); if(editable(m)) B('移動位置',()=>memoMoveStart(m.id)); if(memoHas(m,'photo')&&editable(m)){ B('照片縮小',()=>memoResize(m.id,.8)); B('照片放大',()=>memoResize(m.id,1.25)); } } }
     if(sel.size){ B('移到目前圖層',moveToLayer); B('取消選取',()=>{sel.clear();refreshUI();}); B(`刪除 ${sel.size}`,doErase,'primary'); }
   } else {
     if(T.id==='match'){ const mp=settings.mp||(settings.mp={});
@@ -3083,6 +3094,9 @@ function playVoice(id){ const stop=PLAY.id===id; if(PLAY.au){ PLAY.au.pause(); P
 function memoTap(sx,sy){ const L=doc.ents.filter(e=>e.type==='memo'&&visible(e)).reverse(); for(const e of L){ const c=memoChips(e).find(b=>sx>=b.x-3&&sx<=b.x+b.w+3&&sy>=b.y-6&&sy<=b.y+b.h+6); if(c){ playVoice(c.it.id); return true; } }
   for(const e of L){ const [x,y]=w2s(e.x,e.y); if(hyp(sx-x,sy-y+20)<20) return false; }   /* 圖釘本身優先用來選取 */
   for(const e of L){ const b=memoBoxes(e).find(b=>sx>=b.x&&sx<=b.x+b.w&&sy>=b.y&&sy<=b.y+b.h); if(b){ openPhoto(e.id,b.it); return true; } } return false; }
+const memoGrab=(sx,sy)=>doc.ents.find(e=>{ if(e.type!=='memo'||!sel.has(e.id)||!editable(e)) return false; const [x,y]=w2s(e.x,e.y); return hyp(sx-x,sy-y+20)<26; });
+function memoMoveTo(id,p){ const o=doc.ents.find(e=>e.id===id); if(!o||!editable(o)) return; edit(()=>{ const i=doc.ents.findIndex(e=>e.id===id); doc.ents[i]=Object.assign({},doc.ents[i],{x:p[0],y:p[1]}); }); sel.clear(); sel.add(id); refreshUI(); requestRender(); toast(`已移到 X ${fmt(p[0])}　Y ${fmt(p[1])}，可用「復原」還原`,2500); }
+function memoMoveStart(id){ setTool('select'); T={id:'memomove',pts:[],phase:null,base:null,data:{id}}; refreshUI(); }
 function memoResize(id,k){ edit(()=>{ const e=doc.ents.find(x=>x.id===id); if(e) e.pw=+(memoPW(e)*k).toPrecision(4); }); requestRender(); }
 function updMemoBtn(){ const b=$('#zMemo'); if(!b) return; b.hidden=!doc.ents.some(e=>e.type==='memo'); const m=MS(); b.setAttribute('aria-pressed',String(m.photo==='on')); $('#zMemoX').style.display=m.photo==='off'?'':'none'; }
 $('#zMemo').addEventListener('click',()=>{ const n={auto:'on',on:'off',off:'auto'}[MS().photo]; setMS({photo:n,voice:n}); toast({auto:'照片與錄音：自動（放大時顯示）',on:'照片與錄音：一律顯示',off:'照片與錄音：隱藏，只留圖釘'}[n],2500); });
@@ -3116,7 +3130,7 @@ function mmChange(fn){ if(!MM) return; if(MM.id){ edit(()=>{ const e=mmEnt(); if
 function showMemo(){ const e=mmEnt(); if(!e) return; sel.clear(); $('#mmText').value=e.s||''; renderMemo(); if(!$('#dMemo').open) $('#dMemo').showModal(); refreshUI(); }
 async function renderMemo(){
   const e=mmEnt(); if(!e) return; const ro=!!MM.id&&isLocked(e);
-  $('#mmTitle').textContent=`現場備忘 #${e.no||''}`; $('#mmText').disabled=ro; $('#mmDel').hidden=ro||!MM.id; $('#mmShare').hidden=!MM.id;
+  $('#mmTitle').textContent=`現場備忘 #${e.no||''}`; $('#mmText').disabled=ro; $('#mmDel').hidden=ro||!MM.id; $('#mmShare').hidden=!MM.id; $('#mmMove').hidden=ro||!MM.id;
   for(const q of ['#mmCam','#mmPic']) document.querySelector(`label[for="${q.slice(1)}"]`).hidden=ro; $('#mmRec').hidden=ro;
   $('#mmNote').textContent=`${fdate(e.t||Date.now())}・位置 X ${fmt(e.x)}　Y ${fmt(e.y)}`+(ro?'・圖層已鎖定，只能檢視':MM.id?'':'・加入照片、錄音或文字後才會存到圖面');
   const box=$('#mmItems'), rows=[];
@@ -3133,6 +3147,7 @@ async function renderMemo(){
   box.replaceChildren(...rows);
   $('#mmView').hidden=ro||!MM||!MM.id||!(e.items||[]).length; $('#mmPh').hidden=!memoHas(e,'photo'); $('#mmShow').value=e.show||''; $('#mmPos').value=String(e.pd||0); $('#mmPw').value=+memoPW(e).toPrecision(4); const st=()=>Math.round(Math.log(memoPW(e)/PRB)/Math.log(1.2)); if(!PRB||Math.abs(st())>14) PRB=memoPW(e); $('#mmPr').value=st();
 }
+$('#mmMove').addEventListener('click',()=>{ const e=mmEnt(); if(!e||!e.id) return; $('#dMemo').close(); pushView(); view.x=e.x; view.y=e.y; memoMoveStart(e.id); requestRender(); });
 let PRB=0; $('#dMemo').addEventListener('close',()=>{ PRB=0; });   /* 滑桿中央＝開啟備忘時的照片大小 */
 $('#mmShow').addEventListener('change',ev=>{ const v=ev.target.value; mmChange(x=>{ if(v) x.show=v; else delete x.show; }); });
 $('#mmPos').addEventListener('change',ev=>{ const v=+ev.target.value; mmChange(x=>{ x.pd=v; }); });
@@ -3194,9 +3209,9 @@ function openMemos(){ if($('#dMenu').open) $('#dMenu').close(); const box=$('#ms
     const bx=row.querySelector('.xbtns'), B=(t,fn)=>{ const b=document.createElement('button'); b.textContent=t; b.addEventListener('click',fn); bx.appendChild(b); };
     B('看位置',()=>{ $('#dMemos').close(); const l=doc.layers[e.layer]; if(l&&!layShown(l)) layEdit(()=>{ l.on=true; l.frozen=false; }); pushView(); view.x=e.x; view.y=e.y; requestRender(); });
     B('開啟',()=>{ $('#dMemos').close(); openMemo(e.id); }); box.appendChild(row); }
-  const m=MS(); $('#msPhoto').value=m.photo; $('#msVoice').value=m.voice; $('#msQ').value=String(m.q); $('#msPdf').hidden=!L.length; $('#dMemos').showModal(); }
+  const m=MS(); $('#msPhoto').value=m.photo; $('#msVoice').value=m.voice; $('#msQ').value=String(m.q); $('#msPdf').hidden=!L.length; $('#dMemos').showModal(); prePdf(); }
 $('#msPhoto').addEventListener('change',e=>setMS({photo:e.target.value})); $('#msVoice').addEventListener('change',e=>setMS({voice:e.target.value})); $('#msQ').addEventListener('change',e=>setMS({q:+e.target.value}));
-$('#msPdf').addEventListener('click',()=>{ $('#dMemos').close(); const L=memosOut(); if(!L.length) return toast('備忘所在的圖層已關閉，請先開啟圖層'); openShare(async()=>new File([await makePdf(await memoPages(L))],docName()+'-現場備忘.pdf',{type:MIME.pdf}),`分享 ${L.length} 則備忘的 PDF：每則都有圖面、位置與照片`); });
+$('#msPdf').addEventListener('click',()=>{ $('#dMemos').close(); const L=memosOut(); if(!L.length) return toast('備忘所在的圖層已關閉，請先開啟圖層'); openShare((onp,job)=>memoPdf(L,docName()+'-現場備忘.pdf',onp,job),`${L.length} 則備忘，每則都有圖面、位置與照片`); });
 $('#mMemos').addEventListener('click',openMemos);
 
 /* ---------- 分享與存檔 ---------- */
@@ -3209,7 +3224,7 @@ const PRINT={canvas:'#ffffff',ink:'#111820',grid:'#fff',grid2:'#fff',accent:'#c4
 const memosOut=()=>doc.ents.filter(e=>e.type==='memo'&&visible(e)).sort((a,b)=>(a.no||0)-(b.no||0));
 async function drawingCanvas(area,longSide,o){
   o=o||{}; let b; if(area==='view'){ const [x0,y1]=s2w(0,0),[x1,y0]=s2w(W,H); b=[x0,y0,x1,y1]; } else if(Array.isArray(area)) b=area; else { b=extentsBox(); for(const e of memosOut()) b=b?[Math.min(b[0],e.x),Math.min(b[1],e.y),Math.max(b[2],e.x),Math.max(b[3],e.y)]:[e.x-50,e.y-50,e.x+50,e.y+50]; b=b||[0,0,100,100]; }
-  const PR=2, pad=area==='all'?40:0, ink=PRINT, k=o.k||Math.max(1,longSide/PR/800), P={k,imgs:new Map(),nophoto:o.memo==='pin',only:o.memo==='none'?null:undefined}; let cw,ch,vv;
+  const PR=2, pad=area==='all'||o.pad?40:0, ink=PRINT, k=o.k||Math.max(1,longSide/PR/800), P={k,imgs:new Map(),nophoto:o.memo==='pin',only:o.memo==='none'?null:undefined}; let cw,ch,vv;
   const fit=()=>{ const w=Math.max(b[2]-b[0],1e-6), h=Math.max(b[3]-b[1],1e-6), ar=o.ar||Math.min(Math.max(w/h,.2),5); cw=Math.round((ar>=1?longSide:longSide*ar)/PR); ch=Math.round((ar>=1?longSide/ar:longSide)/PR); vv={x:(b[0]+b[2])/2,y:(b[1]+b[3])/2,z:Math.min((cw-pad*2)/w,(ch-pad*2)/h)}; };
   const inView=fn=>{ const S=[ctx,W,H,DPR,C,view.x,view.y,view.z]; W=cw; H=ch; DPR=PR; C=ink; PRT=P; view.x=vv.x; view.y=vv.y; view.z=vv.z; try{ return fn(); } finally{ PRT=null; [ctx,W,H,DPR,C]=S; view.x=S[5]; view.y=S[6]; view.z=S[7]; } };
   fit();
@@ -3217,63 +3232,97 @@ async function drawingCanvas(area,longSide,o){
     const need=inView(()=>L.flatMap(e=>memoBoxes(e).filter(q=>q.x<cw&&q.y<ch&&q.x+q.w>0&&q.y+q.h>0).map(q=>[q.it.id,Math.min(1600,Math.max(200,q.w*PR))]))); for(const [id,px] of need) try{ P.imgs.set(id,(await loadBmp(id,px))||'bad'); }catch(_){ P.imgs.set(id,'bad'); } }
   const c=document.createElement('canvas'); c.width=cw*PR; c.height=ch*PR; const g=c.getContext('2d'); if(!g) throw new Error('記憶體不足，無法產生圖片'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height);
   const gen=(function*(){ let k=0,n=0; const tiny=.4/vv.z, [vx0,vy1]=s2w(0,0),[vx1,vy0]=s2w(W,H);
-    for(const pass of [0,1,2]) for(const list of [XS.ents,doc.ents]) for(const e of list){ if(++n%20000===0) yield; if((e.type==='hatch'?0:e.type==='memo'?2:1)!==pass||!visible(e)) continue;
+    for(const pass of [0,1,2]) for(const list of o.list?[o.list]:[XS.ents,doc.ents]) for(const e of list){ if(++n%20000===0) yield; if((e.type==='hatch'?0:e.type==='memo'?2:1)!==pass||!visible(e)) continue;
       const q=bbC(e); if(pass!==2&&(q[2]<vx0||q[0]>vx1||q[3]<vy0||q[1]>vy1||(q[2]-q[0]<tiny&&q[3]-q[1]<tiny))) continue; drawEnt(e,entColor(e),null); if(++k%300===0) yield; } })();
-  for(;;){ const done=inView(()=>{ ctx=g; g.setTransform(PR,0,0,PR,0,0); const t=performance.now(); do{ if(gen.next().done) return true; }while(performance.now()-t<40); return false; }); if(done) break; await new Promise(r=>setTimeout(r)); }
+  for(;;){ const done=inView(()=>{ ctx=g; g.setTransform(PR,0,0,PR,0,0); const t=performance.now(); do{ if(gen.next().done) return true; }while(performance.now()-t<40); return false; }); if(done) break; await tickP(); }
   /* 在這張圖上標出單獨一則備忘的位置（及局部放大範圍） */
   c.pin=(cv2,e,box)=>inView(()=>{ const g2=cv2.getContext('2d'); ctx=g2; g2.setTransform(PR,0,0,PR,0,0); if(box){ const [x0,y0]=w2s(box[0],box[3]),[x1,y1]=w2s(box[2],box[1]); g2.save(); g2.strokeStyle=C.accent; g2.lineWidth=2; g2.setLineDash([9,6]); g2.strokeRect(x0,y0,x1-x0,y1-y0); g2.restore(); } P.only=e.id; P.nophoto=true; drawEnt(e,entColor(e),null); });
   for(const m of P.imgs.values()) if(m&&m.close) m.close(); return c;
 }
 const toBlobP=(c,m,q)=>new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error('記憶體不足，無法產生圖片')),m,q));
-/* 最小 PDF 產生器：每頁一張 JPEG，依比例置中在 A4／A3 紙上 */
-async function makePdf(pages){
-  const enc=new TextEncoder(), parts=[], off=[]; let len=0; const add=x=>{ const u=typeof x==='string'?enc.encode(x):x; parts.push(u); len+=u.length; };
+/* PDF 產生器：一頁一頁加入，圖片可重疊、可共用；資料放在 Blob 裡，頁數多也不會佔滿記憶體 */
+function pdfWriter(){
+  const enc=new TextEncoder(), parts=[], off=[], kids=[], seen=new Map(); let len=0, next=3; const add=x=>{ const u=typeof x==='string'?enc.encode(x):x; parts.push(u.length>4096?new Blob([u]):u); len+=u.length; };
   const obj=(n,head,stream)=>{ off[n]=len; add(`${n} 0 obj\n${head}\n`); if(stream){ add('stream\n'); add(stream); add('\nendstream\n'); } add('endobj\n'); };
   add('%PDF-1.4\n'); add(new Uint8Array([37,226,227,207,211,10]));
-  obj(1,'<< /Type /Catalog /Pages 2 0 R >>'); obj(2,`<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_,i)=>`${3+i*3} 0 R`).join(' ')}] >>`);
-  for(let i=0;i<pages.length;i++){ const p=pages[i], land=p.w>=p.h, [a,b]=p.a3?[1190.55,841.89]:[841.89,595.28], pw=land?a:b, ph=land?b:a, m=24, k=Math.min((pw-2*m)/p.w,(ph-2*m)/p.h), w=p.w*k,h=p.h*k, n=3+i*3;
-    obj(n,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << /I ${n+1} 0 R >> >> /Contents ${n+2} 0 R >>`);
-    obj(n+1,`<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpg.length} >>`,p.jpg);
-    const s=enc.encode(`q ${w.toFixed(3)} 0 0 ${h.toFixed(3)} ${((pw-w)/2).toFixed(3)} ${((ph-h)/2).toFixed(3)} cm /I Do Q`); obj(n+2,`<< /Length ${s.length} >>`,s); }
-  const N=3+pages.length*3, xr=len; add(`xref\n0 ${N}\n0000000000 65535 f \n`); for(let i=1;i<N;i++) add(String(off[i]).padStart(10,'0')+' 00000 n \n');
-  add(`trailer\n<< /Size ${N} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF\n`); return new Blob(parts,{type:'application/pdf'});
+  return { pages:()=>kids.length,
+    /* p：{w,h,a3,imgs:[{jpg,w,h,x,y,dw,dh,key}]}，座標以頁面像素計、左上角為原點 */
+    page(p){ const land=p.w>=p.h, [a,b]=p.a3?[1190.55,841.89]:[841.89,595.28], pw=land?a:b, ph=land?b:a, m=24, k=Math.min((pw-2*m)/p.w,(ph-2*m)/p.h), ox=(pw-p.w*k)/2, oy=(ph-p.h*k)/2, R=[]; let c='';
+      p.imgs.forEach((i,j)=>{ let n=i.key&&seen.get(i.key); if(!n){ n=next++; if(i.key) seen.set(i.key,n); obj(n,`<< /Type /XObject /Subtype /Image /Width ${i.w} /Height ${i.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${i.jpg.length} >>`,i.jpg); }
+        R.push(`/I${j} ${n} 0 R`); c+=`q ${(i.dw*k).toFixed(3)} 0 0 ${(i.dh*k).toFixed(3)} ${(ox+i.x*k).toFixed(3)} ${(ph-oy-(i.y+i.dh)*k).toFixed(3)} cm /I${j} Do Q\n`; });
+      const cs=enc.encode(c), cn=next++, pn=next++; obj(cn,`<< /Length ${cs.length} >>`,cs); obj(pn,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw} ${ph}] /Resources << /XObject << ${R.join(' ')} >> >> /Contents ${cn} 0 R >>`); kids.push(pn); },
+    done(){ obj(1,'<< /Type /Catalog /Pages 2 0 R >>'); obj(2,`<< /Type /Pages /Count ${kids.length} /Kids [${kids.map(n=>n+' 0 R').join(' ')}] >>`); const xr=len; add(`xref\n0 ${next}\n0000000000 65535 f \n`); for(let i=1;i<next;i++) add(String(off[i]).padStart(10,'0')+' 00000 n \n');
+      add(`trailer\n<< /Size ${next} /Root 1 0 R >>\nstartxref\n${xr}\n%%EOF\n`); return new Blob(parts,{type:'application/pdf'}); } };
 }
-const pageOf=async(c,a3)=>({w:c.width,h:c.height,a3,jpg:new Uint8Array(await (await toBlobP(c,'image/jpeg',.9)).arrayBuffer())});
-/* 照片頁：照片＋編號、說明、時間、位置 */
-async function photoPage(e,it){
-  const a=await attGet(it.id); if(!a) return null; const img=await createImageBitmap(new Blob([a.buf],{type:a.mime})), k=Math.min(1,1600/Math.max(img.width,img.height)), w=Math.max(900,Math.round(img.width*k)), h=Math.round(img.height*k), c=document.createElement('canvas');
-  c.width=w; c.height=h+110; const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,w,h+110); g.drawImage(img,(w-img.width*k)/2,0,img.width*k,h); if(img.close) img.close();
-  g.fillStyle='#111820'; g.font='600 34px '+CFONT; g.fillText(memoLabel(e),8,h+46,w-16); g.fillStyle='#5a6873'; g.font='500 24px '+CFONT; g.fillText(`${new Date(it.t||e.t).toLocaleString('zh-TW')}　X ${fmt(e.x)}　Y ${fmt(e.y)}`,8,h+88,w-16); return pageOf(c,false);
+const jpgOf=async c=>{ const o={w:c.width,h:c.height,jpg:new Uint8Array(await (await toBlobP(c,'image/jpeg',.9)).arrayBuffer())}; c.width=1; return o; };
+/* 暫存資料庫：已畫好的頁面，內容沒變就直接取用。只在這次開啟期間有效，總量超過 150 MB 先清掉最舊的 */
+const TMP=new Map(), TMPMAX=15e7;
+async function tmpGet(k){ const m=TMP.get(k); if(!m) return null; m.t=performance.now(); if(m.v) return m.v; try{ return await idbGet(k,'tmp')||null; }catch(_){ return null; } }
+async function tmpPut(k,v){ const m={t:performance.now(),n:v.jpg.length,v:null}; try{ await idbPut(k,v,'tmp'); }catch(_){ m.v=v; } TMP.set(k,m); let sum=0; for(const x of TMP.values()) sum+=x.n;
+  for(const [q,x] of [...TMP].sort((a,b)=>a[1].t-b[1].t)){ if(sum<=TMPMAX||q===k) break; TMP.delete(q); sum-=x.n; try{ await idbDel(q,'tmp'); }catch(_){} } }
+const hashStr=t=>{ let a=0xdeadbeef,b=0x41c6ce57; for(let i=0;i<t.length;i++){ const c=t.charCodeAt(i); a=Math.imul(a^c,2654435761); b=Math.imul(b^c,1597334677); } return (a>>>0).toString(36)+(b>>>0).toString(36)+t.length.toString(36); };
+/* 圖面內容（不含備忘）的識別碼：圖形、圖層或底圖改變，暫存的頁面就不再使用 */
+const drawSig=()=>hashStr(JSON.stringify(Object.assign({},doc,{ents:doc.ents.filter(e=>e.type!=='memo'),nextId:0})))+'.'+XSV+'.'+XS.ents.length+'.'+hashStr(JSON.stringify(XS.layers||{}));
+/* 照片原檔可直接放進 PDF 就不重新壓縮；尺寸過大或格式不合才轉換 */
+function jpgInfo(u){ if(!(u[0]===0xFF&&u[1]===0xD8)) return null; for(let i=2;i+9<u.length;){ if(u[i]!==0xFF) return null; const m=u[i+1], l=u[i+2]<<8|u[i+3]; if(m===0xFF){ i++; continue; } if(m===0xE1&&u[i+4]===0x45&&u[i+5]===0x78) return null; if(m===0xC0||m===0xC1||m===0xC2) return u[i+4]===8&&u[i+9]===3?{h:u[i+5]<<8|u[i+6],w:u[i+7]<<8|u[i+8]}:null; if(m===0xDA||l<2) return null; i+=2+l; } return null; }
+async function photoJpg(id){ const a=await attGet(id); if(!a) return null; const u=new Uint8Array(a.buf), q=jpgInfo(u); if(q&&q.w>0&&q.h>0&&Math.max(q.w,q.h)<=2100) return {jpg:u,w:q.w,h:q.h,key:id}; const k='P'+id; let v=await tmpGet(k); if(!v){ const c=await loadBmp(id,2048); let d=c; if(!(c instanceof HTMLCanvasElement)){ d=document.createElement('canvas'); d.width=c.width; d.height=c.height; d.getContext('2d').drawImage(c,0,0); c.close(); } v=await jpgOf(d); await tmpPut(k,v); } return Object.assign({key:id},v); }
+/* 照片大圖頁：照片＋編號、說明、時間、位置 */
+async function photoPage(e,it,ph){
+  const k=Math.min(1,1600/Math.max(ph.w,ph.h)), iw=Math.round(ph.w*k), h=Math.round(ph.h*k), w=Math.max(900,iw), c=document.createElement('canvas'); c.width=w; c.height=110; const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,w,110);
+  g.fillStyle='#111820'; g.font='600 34px '+CFONT; g.fillText(memoLabel(e),8,46,w-16); g.fillStyle='#5a6873'; g.font='500 24px '+CFONT; g.fillText(`${new Date(it.t||e.t).toLocaleString('zh-TW')}　X ${fmt(e.x)}　Y ${fmt(e.y)}`,8,88,w-16); const t=await jpgOf(c);
+  return {w,h:h+110,imgs:[Object.assign({},ph,{x:(w-iw)/2,y:0,dw:iw,dh:h}),Object.assign(t,{x:0,y:h,dw:w,dh:110})]};
 }
-/* 備忘頁：左上整張圖面與位置、左下局部放大、右邊照片；之後每張照片再各附一頁大圖 */
+const STOP=job=>{ if(job&&job.stop) throw new Error('已取消'); }, tickP=()=>new Promise(r=>{ const c=new MessageChannel(); c.port1.onmessage=()=>{ c.port1.close(); r(); }; c.port2.postMessage(0); });   /* 讓出畫面但不受計時器最短間隔限制 */
+/* 全圖範圍只算一次；大圖的物件索引只在需要重畫時建立，做完就釋放 */
+let EXT={k:null,b:null}, BASE=null, PDFQ=Promise.resolve();
+async function drawIndex(){ const E=[]; let n=0; for(const l of [XS.ents,doc.ents]) for(const q of l){ if(++n%60000===0) await tickP(); if(q.type!=='memo'&&visible(q)) E.push(q); } const B=new Float64Array(E.length*4); for(let i=0;i<E.length;i++){ if(i%60000===59999) await tickP(); const b=bbC(E[i]); B[i*4]=b[0]; B[i*4+1]=b[1]; B[i*4+2]=b[2]; B[i*4+3]=b[3]; } return {E,B}; }
 /* 局部放大範圍：從小範圍開始放大，直到框內看得到足夠的圖形 */
-function memoZoomBox(e,span){ if(!(span>1e-9)) return [e.x-50,e.y-31,e.x+50,e.y+31]; let hw=span*.04, B; const L=[]; for(const l of [XS.ents,doc.ents]) for(const q of l) if(q.type!=='memo'&&visible(q)) L.push(bbC(q));
-  for(;;){ const hh=hw/1.62; B=[e.x-hw,e.y-hh,e.x+hw,e.y+hh]; if(hw>=span*.3) return B; let n=0; for(const b of L){ if(b[2]<B[0]||b[0]>B[2]||b[3]<B[1]||b[1]>B[3]||(b[0]<B[0]&&b[1]<B[1]&&b[2]>B[2]&&b[3]>B[3])) continue; if(++n>=12) return B; } hw*=1.35; } }
-async function memoPages(L){
-  const out=[], CWD=1170, base=await drawingCanvas('all',2340,{memo:'none',ar:1.62,k:1.5}), eb=extentsBox(), span=eb?Math.max(eb[2]-eb[0],eb[3]-eb[1]):0;
-  for(const e of L){
-    const ph=memoOf(e,'photo'), vo=memoOf(e,'voice'), box=memoZoomBox(e,span), zc=await drawingCanvas(box,2340,{memo:'none',ar:1.62,k:1.5}); zc.pin(zc,e);
-    const full=document.createElement('canvas'); full.width=base.width; full.height=base.height; full.getContext('2d').drawImage(base,0,0); base.pin(full,e,box);
-    const PW=2400,PH=1654,c=document.createElement('canvas'); c.width=PW; c.height=PH; const g=c.getContext('2d'), T=(t,x,y,f,col,mw)=>{ g.font=f+' '+CFONT; g.fillStyle=col; g.fillText(t,x,y,mw); }; g.fillStyle='#fff'; g.fillRect(0,0,PW,PH);
-    g.font='700 50px '+CFONT; const one=`現場備忘 ${memoLabel(e)}`, fits=g.measureText(one).width<=1700, ln=[]; if(!fits){ g.font='600 38px '+CFONT; let s=''; for(const ch of e.s){ if(g.measureText(s+ch).width>PW-8){ ln.push(s); s=''; } s+=ch; } if(s) ln.push(s); }
-    T(fits?one:`現場備忘 #${e.no||''}`,4,52,'700 50px','#111820',1700); ln.forEach((s,i)=>T(s,4,106+i*50,'600 38px','#111820')); const dy=ln.length*50; g.textAlign='right'; T(docName(),PW-4,50,'500 32px','#5a6873',650); g.textAlign='left';
-    T(`${new Date(e.t||Date.now()).toLocaleString('zh-TW')}　位置 X ${fmt(e.x)}　Y ${fmt(e.y)}　${memoSum(e)}`,4,106+dy,'500 32px','#5a6873',PW-8); g.fillStyle='#c4661a'; g.fillRect(0,126+dy,PW,5);
-    const fr=(im,t,x,y,w,h)=>{ T(t,x,y+30,'600 30px','#111820',w); y+=44; h-=44; const k=Math.min(w/im.width,h/im.height), a=im.width*k,b=im.height*k; g.drawImage(im,x+(w-a)/2,y+(h-b)/2,a,b); g.strokeStyle='#c9d1d6'; g.lineWidth=2; g.strokeRect(x+1,y+1,w-2,h-2); };
-    const Y0=146+dy, HH=Math.floor((PH-Y0-20)/2), RX=PW-CWD;
-    if(ph.length){ fr(full,'圖面位置（虛線框＝局部放大範圍）',0,Y0,CWD,HH); fr(zc,'局部放大',0,Y0+HH+16,CWD,HH);
-      const S=ph.slice(0,4), n=S.length, col=n>2?2:1, row=n>1?2:1, vh=vo.length?70:0, w=(CWD-(col-1)*16)/col, h=(PH-Y0-vh-(row-1)*16)/row;
-      for(let i=0;i<n;i++){ const x=RX+(i%col)*(w+16), y=Y0+Math.floor(i/col)*(h+16); let im=null; try{ im=await loadBmp(S[i].id,1600); }catch(_){} if(im){ fr(im,`照片 ${i+1}`+(i===3&&ph.length>4?`（其餘 ${ph.length-4} 張見後頁）`:''),x,y,w,h); if(im.close) im.close(); } else T(`照片 ${i+1}：檔案不在這台裝置上`,x,y+30,'600 30px','#c84a4a',w); } }
-    else { fr(full,'圖面位置（虛線框＝局部放大範圍）',0,Y0,CWD,PH-Y0-90); fr(zc,'局部放大',RX,Y0,CWD,PH-Y0-90); }
-    if(vo.length) T(`錄音 ${vo.length} 段（${vo.map(v=>mmss(v.dur||0)).join('、')}），請另外分享錄音檔或專案檔`,RX,PH-20,'500 28px','#5a6873',CWD);
-    out.push(await pageOf(c,false)); for(const it of ph){ let p=null; try{ p=await photoPage(e,it); }catch(_){} if(p) out.push(p); }
-    zc.width=full.width=c.width=1; await new Promise(r=>setTimeout(r)); }
-  base.width=1; return out;
+function memoZoomBox(e,span,X){ if(!(span>1e-9)) return [e.x-50,e.y-31,e.x+50,e.y+31]; let hw=span*.04; const B=X.B, N=B.length;
+  for(;;){ const hh=hw/1.62, x0=e.x-hw,y0=e.y-hh,x1=e.x+hw,y1=e.y+hh; if(hw>=span*.3) return [x0,y0,x1,y1]; let n=0; for(let i=0;i<N;i+=4){ if(B[i+2]<x0||B[i]>x1||B[i+3]<y0||B[i+1]>y1||(B[i]<x0&&B[i+1]<y0&&B[i+2]>x1&&B[i+3]>y1)) continue; if(++n>=12) return [x0,y0,x1,y1]; } hw*=1.35; } }
+/* 依序產生：同時只有一個工作在畫，後來的接著用已暫存的頁面 */
+function memoPages(L,o){ const p=PDFQ.then(()=>memoPages0(L,o||{})); PDFQ=p.catch(()=>{}); return p; }
+async function memoPages0(L,{out,onp,job}){
+  STOP(job); const sig=drawSig(); if(EXT.k!==sig) EXT={k:sig,b:extentsBox()}; const eb=EXT.b, span=eb?Math.max(eb[2]-eb[0],eb[3]-eb[1]):0; let ab=eb; for(const e of memosOut()) ab=ab?[Math.min(ab[0],e.x),Math.min(ab[1],e.y),Math.max(ab[2],e.x),Math.max(ab[3],e.y)]:[e.x-50,e.y-50,e.x+50,e.y+50];
+  const bk=sig+'|'+ab, ms=JSON.stringify(settings.memo||0); let X=null, full=null;
+  for(let i=0;i<L.length;i++){
+    STOP(job); if(onp) onp(i,L.length); await tickP(); const e=L[i], ph=memoOf(e,'photo'), P=[]; for(const it of ph){ let v=null; try{ v=await photoJpg(it.id); }catch(_){} P.push(v); }
+    const lay=ph.length?memoLay(e,P):[], key='M'+hashStr(JSON.stringify([bk,ms,docName(),e,P.map(p=>p?[p.w,p.h]:0)])); let bg=await tmpGet(key);
+    if(!bg){ if(!X) X=await drawIndex(); if(!BASE||BASE.k!==bk){ BASE={k:bk,c:await drawingCanvas(ab,2340,{memo:'none',ar:1.62,k:1.5,pad:1,list:X.E})}; } clearTimeout(BASE.t); BASE.t=setTimeout(()=>{ BASE=null; },45000); STOP(job);
+      bg=await memoSheet(e,P,lay,X,span,full||(full=document.createElement('canvas'))); await tmpPut(key,bg); }
+    if(!out) continue;
+    out.page({w:bg.w,h:bg.h,imgs:[Object.assign({x:0,y:0,dw:bg.w,dh:bg.h},bg),...lay.filter(q=>q.p).map(q=>Object.assign({},q.p,{x:q.ix,y:q.iy,dw:q.iw,dh:q.ih}))]});
+    for(let j=0;j<ph.length;j++) if(P[j]) out.page(await photoPage(e,ph[j],P[j])); }
+  if(full) full.width=1; if(onp) onp(L.length,L.length);
 }
-async function buildFile(fmtk,area){
+/* 備忘頁版面：說明太長自動換行，照片最多先放 4 張 */
+const PGW=2400,PGH=1654,PGC=1170;
+function memoHead(e){ const g=document.createElement('canvas').getContext('2d'); g.font='700 50px '+CFONT; const one=`現場備忘 ${memoLabel(e)}`, fits=g.measureText(one).width<=1700, ln=[]; if(!fits){ g.font='600 38px '+CFONT; let s=''; for(const ch of e.s){ if(g.measureText(s+ch).width>PGW-8){ ln.push(s); s=''; } s+=ch; } if(s) ln.push(s); } return {title:fits?one:`現場備忘 #${e.no||''}`,ln,dy:ln.length*50}; }
+function memoLay(e,P){ const Y0=146+memoHead(e).dy, n=Math.min(4,P.length), col=n>2?2:1, row=n>1?2:1, vh=memoHas(e,'voice')?70:0, w=(PGC-(col-1)*16)/col, h=(PGH-Y0-vh-(row-1)*16)/row, R=[];
+  for(let i=0;i<n;i++){ const x=PGW-PGC+(i%col)*(w+16), y=Y0+Math.floor(i/col)*(h+16), p=P[i], fh=h-44, q={x,y,w,h,p}; if(p){ const k=Math.min((w-6)/p.w,(fh-6)/p.h); q.iw=p.w*k; q.ih=p.h*k; q.ix=x+(w-q.iw)/2; q.iy=y+44+(fh-q.ih)/2; } R.push(q); } return R; }
+/* 左上整張圖面與位置、左下局部放大；右邊照片由 PDF 直接疊上原檔 */
+async function memoSheet(e,P,lay,X,span,full){
+  const vo=memoOf(e,'voice'), box=memoZoomBox(e,span,X), B=X.B, near=X.E.filter((_,i)=>!(B[i*4+2]<box[0]||B[i*4]>box[2]||B[i*4+3]<box[1]||B[i*4+1]>box[3])), base=BASE.c, zc=await drawingCanvas(box,2340,{memo:'none',ar:1.62,k:1.5,list:near}); zc.pin(zc,e);
+  full.width=base.width; full.height=base.height; full.getContext('2d').drawImage(base,0,0); base.pin(full,e,box);
+  const c=document.createElement('canvas'); c.width=PGW; c.height=PGH; const g=c.getContext('2d'), T=(t,x,y,f,col,mw)=>{ g.font=f+' '+CFONT; g.fillStyle=col; g.fillText(t,x,y,mw); }; g.fillStyle='#fff'; g.fillRect(0,0,PGW,PGH);
+  const H0=memoHead(e), dy=H0.dy; T(H0.title,4,52,'700 50px','#111820',1700); H0.ln.forEach((s,i)=>T(s,4,106+i*50,'600 38px','#111820')); g.textAlign='right'; T(docName(),PGW-4,50,'500 32px','#5a6873',650); g.textAlign='left';
+  T(`${new Date(e.t||Date.now()).toLocaleString('zh-TW')}　位置 X ${fmt(e.x)}　Y ${fmt(e.y)}　${memoSum(e)}`,4,106+dy,'500 32px','#5a6873',PGW-8); g.fillStyle='#c4661a'; g.fillRect(0,126+dy,PGW,5);
+  const box1=(t,x,y,w,h)=>{ T(t,x,y+30,'600 30px','#111820',w); g.strokeStyle='#c9d1d6'; g.lineWidth=2; g.strokeRect(x+1,y+45,w-2,h-46); }, fr=(im,t,x,y,w,h)=>{ const k=Math.min(w/im.width,(h-44)/im.height), a=im.width*k,b=im.height*k; g.drawImage(im,x+(w-a)/2,y+44+(h-44-b)/2,a,b); box1(t,x,y,w,h); };
+  const Y0=146+dy, HH=Math.floor((PGH-Y0-20)/2), RX=PGW-PGC;
+  if(P.length){ fr(full,'圖面位置（虛線框＝局部放大範圍）',0,Y0,PGC,HH); fr(zc,'局部放大',0,Y0+HH+16,PGC,HH);
+    lay.forEach((q,i)=>{ if(q.p) box1(`照片 ${i+1}`+(i===3&&P.length>4?`（其餘 ${P.length-4} 張見後頁）`:''),q.x,q.y,q.w,q.h); else T(`照片 ${i+1}：檔案不在這台裝置上`,q.x,q.y+30,'600 30px','#c84a4a',q.w); }); }
+  else { fr(full,'圖面位置（虛線框＝局部放大範圍）',0,Y0,PGC,PGH-Y0-90); fr(zc,'局部放大',RX,Y0,PGC,PGH-Y0-90); }
+  if(vo.length) T(`錄音 ${vo.length} 段（${vo.map(v=>mmss(v.dur||0)).join('、')}），請另外分享錄音檔或專案檔`,RX,PGH-20,'500 28px','#5a6873',PGC);
+  zc.width=1; return jpgOf(c);
+}
+async function memoPdf(L,name,onp,job){ const w=pdfWriter(); await memoPages(L,{out:w,onp,job}); STOP(job); return new File([w.done()],name,{type:MIME.pdf}); }
+/* 開啟備忘清單時先在背景準備；關閉清單就停，已完成的頁面留在暫存 */
+let PRE=null; function prePdf(){ if(PRE) PRE.stop=true; const job=PRE={stop:false}; setTimeout(()=>{ const L=memosOut(); if(!job.stop&&L.length) memoPages(L,{job}).catch(()=>{}); },500); }
+$('#dMemos').addEventListener('close',()=>{ if(PRE) PRE.stop=true; });
+async function buildFile(fmtk,area,onp,job){
   const n=docName();
   if(fmtk==='png') return new File([await toBlobP(await drawingCanvas(area,3000),'image/png')],n+'.png',{type:MIME.png});
-  if(fmtk==='pdf'){ const pages=[await pageOf(await drawingCanvas(area,4000),true)], L=memosOut(); if(L.length) pages.push(...await memoPages(L));
-    return new File([await makePdf(pages)],n+'.pdf',{type:MIME.pdf}); }
+  if(fmtk==='pdf'){ const w=pdfWriter(), L=memosOut(), k='A'+hashStr(JSON.stringify([drawSig(),L,settings.memo||0,area==='view'?[view.x,view.y,view.z,W,H]:0])); let p=await tmpGet(k); if(!p){ p=await jpgOf(await drawingCanvas(area,4000)); await tmpPut(k,p); } STOP(job);
+    w.page({w:p.w,h:p.h,a3:true,imgs:[Object.assign({x:0,y:0,dw:p.w,dh:p.h},p)]}); if(L.length) await memoPages(L,{out:w,onp,job}); STOP(job); return new File([w.done()],n+'.pdf',{type:MIME.pdf}); }
   if(fmtk==='dxf') return new File([toDXF()],n+'.dxf',{type:MIME.dxf});
   return new File([await projectJson()],n+'.json',{type:MIME.json});
 }
@@ -3295,30 +3344,37 @@ async function shareFile(file,target){
     if(navigator.canShare({files:[f]})){ try{ await navigator.share({files:[f],title:file.name}); return true; }catch(err){ if(err&&err.name==='AbortError') return true; if(err&&err.name==='NotAllowedError'){ READY=file; return false; } } } }
   await saveFile(file); toast('這個瀏覽器不能直接分享，已改為下載檔案',5000); return true;
 }
-let SHBUSY=false, SHGET=null;
-async function doShare(kind){
-  if(SHBUSY) return; const key=()=>document.querySelector('input[name=shf]:checked').value+'|'+$('#shView').value; const k=SHGET?'x':key();
-  let f=READY&&READY._k===k?READY:null; READY=null; SHBUSY=true; $('#shNote').textContent=f?'':'正在準備檔案…'; await new Promise(r=>setTimeout(r,30));
-  try{ if(!f) f=SHGET?await SHGET():await buildFile(...k.split('|')); f._k=k; 
-    if(kind==='save'){ await saveFile(f); $('#shNote').textContent=''; }
-    else if(await shareFile(f,kind)) $('#shNote').textContent=''; else { READY=f; $('#shNote').textContent='檔案已準備好，請再按一次「分享」。'; } }
-  catch(err){ $('#shNote').textContent='無法分享：'+(err&&err.message||err); }
-  finally{ SHBUSY=false; }
+/* 分享：先整合好檔案才開放按鈕，按下就能立刻送出；準備好的檔案在關閉視窗前可重複使用 */
+let SHJOB=null, SHGET=null, SHTXT='';
+const shBusy=(on,t)=>{ for(const b of $('#shBtns').children) b.disabled=on; const p=$('#shBar'); p.hidden=!on; if(on) p.removeAttribute('value'); $('#shNote').textContent=t; };
+async function shPrep(k){
+  const job=SHJOB={stop:false}, live=()=>SHJOB===job&&!job.stop, t0=performance.now(); shBusy(true,'正在準備檔案…'); await new Promise(r=>setTimeout(r,30));
+  const onp=(i,n)=>{ if(!live()) return; const p=$('#shBar'); p.max=n+1; p.value=i+.3; $('#shNote').textContent=i<n?`正在整理第 ${i+1}／${n} 則備忘…`:'正在整合成 PDF…'; };
+  try{ const f=SHGET?await SHGET(onp,job):await buildFile(...k.split('|'),onp,job); if(!live()) return null; f._k=k; READY=f; SHJOB=null; shBusy(false,`${SHTXT?SHTXT+'。':''}檔案已備妥（${mb(f.size)}）`); f._ms=performance.now()-t0; return f; }
+  catch(err){ if(live()){ SHJOB=null; shBusy(false,'無法準備檔案：'+(err&&err.message||err)); } return null; }
 }
+async function doShare(kind){
+  if(SHJOB) return; const k=SHGET?'x':document.querySelector('input[name=shf]:checked').value+'|'+$('#shView').value;
+  let f=READY&&READY._k===k?READY:null; if(!f){ READY=null; f=await shPrep(k); } if(!f) return;
+  const job=SHJOB={stop:false}; try{ if(kind==='save') await saveFile(f); else if(!await shareFile(f,kind)) $('#shNote').textContent='檔案已準備好，請再按一次「分享」。'; }
+  catch(err){ $('#shNote').textContent='無法分享：'+(err&&err.message||err); }
+  finally{ if(SHJOB===job) SHJOB=null; if(!job.stop) READY=f; }
+}
+$('#dShare').addEventListener('close',()=>{ if(SHJOB) SHJOB.stop=true; SHJOB=null; READY=null; });
 function openShare(get,name){
-  if($('#dMenu').open) $('#dMenu').close(); SHGET=typeof get==='function'?get:null; READY=null; $('#shNote').textContent=SHGET?name:'';
+  if($('#dMenu').open) $('#dMenu').close(); SHGET=typeof get==='function'?get:null; SHTXT=SHGET?name:''; READY=null; SHJOB=null; $('#shNote').textContent=SHTXT; $('#shBar').hidden=true;
   $('#shFmt').hidden=$('#shArea').hidden=!!SHGET; const np=memosOut().length;
   $('#shPdfNote').textContent='對方不用裝 CAD 就能看。'+(np?`後面會附上 ${np} 則現場備忘（圖面、位置與照片）。`:''); shArea();
   const bx=$('#shBtns'); bx.innerHTML=''; const B=(t,k,c)=>{ const b=document.createElement('button'); b.className='btn '+(c||''); b.textContent=t; b.addEventListener('click',()=>doShare(k)); bx.appendChild(b); };
   if(NATIVE&&NATIVE.fileBegin){ B('LINE','line','primary'); B('Email','email','primary'); B('其他 App','any'); } else B('分享（LINE、郵件…）','any','primary');
-  B('儲存檔案','save'); $('#dShare').showModal();
+  B('儲存檔案','save'); if(!$('#dShare').open) $('#dShare').showModal(); if(SHGET) shPrep('x');
 }
 function shArea(){ const v=document.querySelector('input[name=shf]:checked').value; $('#shArea').hidden=!!SHGET||!['pdf','png'].includes(v);
   if(!SHGET) $('#shNote').textContent=(v==='dxf'||v==='json')&&XS.ents.length>XLIMIT?`底圖有 ${XS.ents.length.toLocaleString()} 個物件，超過手機能輸出的量，這個格式只包含你畫的物件與備忘。`:''; }
 $('#shFmt').addEventListener('change',shArea);
 $('#mShare').addEventListener('click',()=>openShare());
 function shareAtt(e,it){ openShare(async()=>{ const a=await attGet(it.id); if(!a) throw new Error('檔案不在這台裝置上'); return new File([a.buf],`${docName()}-備忘${e.no||''}`+(it.k==='photo'?'.jpg':/mp4/.test(a.mime)?'.m4a':'.webm'),{type:a.mime.split(';')[0]}); },it.k==='photo'?'分享這張照片':'分享這段錄音'); }
-function shareMemo(e){ if(!e) return; const v=memoHas(e,'voice'); openShare(async()=>new File([await makePdf(await memoPages([e]))],`${docName()}-備忘${e.no||''}.pdf`,{type:MIME.pdf}),'分享這則備忘的 PDF：圖面、備忘位置與照片'+(v?'。錄音放不進 PDF，請用錄音旁的「分享錄音」另外傳送':'')); }
+function shareMemo(e){ if(!e) return; const v=memoHas(e,'voice'); openShare((onp,job)=>memoPdf([e],`${docName()}-備忘${e.no||''}.pdf`,onp,job),'內容：圖面、備忘位置與照片'+(v?'。錄音放不進 PDF，請用錄音旁的「分享錄音」另外傳送':'')); }
 
 /* ---------- 雲端硬碟 ----------
    Google Drive／Dropbox／OneDrive：用使用者自己申請的「用戶端 ID」登入（公開識別碼，不需要也不要填密鑰）。
@@ -3743,7 +3799,7 @@ new ResizeObserver(()=>{resize(); if(loaded&&needFit&&W>0){needFit=false; zoomEx
 refreshUI();
 load().then(fresh=>{ loaded=true; refreshUI(); if(W>0){needFit=false; zoomExtents(true);}
   if(fresh) setTimeout(()=>toast('已載入範例圖面，選單中可開新圖面',3500),400);
-  setTimeout(()=>lispAutoload().catch(()=>{}),fresh?4000:300); setTimeout(oauthResume,300); });
+  setTimeout(()=>lispAutoload().catch(()=>{}),fresh?4000:300); setTimeout(oauthResume,300); idbDel(null,'tmp').catch(()=>{}); });
 if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>requestRender());
 })();
 </script>
