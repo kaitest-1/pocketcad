@@ -146,6 +146,17 @@ dialog::backdrop{background:rgb(10 14 18 / .45)}
 .mloc label{display:block;min-width:0;font-size:13px;color:var(--muted)}
 .mloc .txt{margin-top:3px;color:var(--text)}
 .mloc .mxn{height:20px;margin:0;padding:0;border:0;border-bottom:1px dashed var(--rule);border-radius:0;background:none;font-size:13px;color:var(--muted)}
+.vochd{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+#vcList{max-height:30vh;overflow-y:auto;border:1px solid var(--rule);border-radius:10px;padding:0 10px}
+.vocg{padding:8px 0}
+.vocg+.vocg{border-top:1px solid var(--rule)}
+.vocg>b{display:block;font-size:14px;overflow-wrap:anywhere}
+.vocg>small{display:block;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+.vocr{display:flex;align-items:center;gap:8px}
+.vocr label{flex:1;min-width:0;display:flex;align-items:center;gap:10px;min-height:44px}
+.vocr input{width:22px;height:22px;margin:0;flex:none;accent-color:var(--accent)}
+.vocr .btn{flex:none;min-width:64px}
+#vcGo{width:100%}
 .fname{display:block;font-size:13px;color:var(--muted)}
 .fname span{display:flex;align-items:center;gap:8px;margin-top:3px}
 .fname .txt{flex:1;min-width:0;color:var(--text)}
@@ -421,7 +432,7 @@ textarea{width:100%;height:200px;border:1px solid var(--rule);border-radius:8px;
     <p class="note">自動：圖面縮小、照片看不清楚時只留圖釘；放大後自動出現。畫面右側的照片按鈕可以快速切換。</p>
     <div class="sec">拍照</div>
     <div class="field"><label for="msQ">新照片的尺寸（長邊）</label><select id="msQ" style="width:190px"><option value="1024">1024（檔案最小）</option><option value="1600">1600</option><option value="2048">2048（建議）</option><option value="4096">4096（最清楚）</option></select></div>
-    <p class="note">照片與錄音存在這台裝置。錄音放不進 PDF，要交給別人請分享錄音檔，或分享專案檔（含照片與錄音）。</p></div>
+    <p class="note">照片與錄音存在這台裝置。錄音放不進 PDF，分享時可另外選「錄音壓縮檔」，把所有錄音打包成一個檔案傳送。</p></div>
 </dialog>
 
 <dialog id="dPhoto" class="photo"><div class="pv"><img id="phImg" alt="現場照片"></div>
@@ -435,9 +446,19 @@ textarea{width:100%;height:200px;border:1px solid var(--rule);border-radius:8px;
       <label><input type="radio" name="shf" value="png"><span><b>圖片（PNG）</b><small>適合直接貼在 LINE 聊天室。</small></span></label>
       <label><input type="radio" name="shf" value="dxf"><span><b>DXF</b><small>對方可用 AutoCAD 等軟體編輯；不含照片與錄音。</small></span></label>
       <label><input type="radio" name="shf" value="json"><span><b>掌上製圖專案檔</b><small>包含照片與錄音，對方用掌上製圖開啟後可繼續編輯。</small></span></label>
+      <label id="shZipL"><input type="radio" name="shf" value="zip"><span><b>錄音壓縮檔（ZIP）</b><small id="shZipNote"></small></span></label>
     </div>
     <div class="field" id="shArea"><label for="shView">範圍</label><select id="shView" style="width:160px"><option value="all">整張圖</option><option value="view">目前畫面</option></select></div>
+    <div class="pick" id="shPart" hidden>
+      <label><input type="radio" name="shp" value="pdf" checked><span><b>備忘 PDF</b><small>圖面、位置、照片與說明。</small></span></label>
+      <label><input type="radio" name="shp" value="zip"><span><b>錄音壓縮檔（ZIP）</b><small id="shPartNote"></small></span></label>
+    </div>
+    <div id="shVoc" hidden>
+      <div class="vochd"><b id="vcCount"></b><button class="btn" id="vcAll" type="button"></button></div>
+      <div id="vcList"></div>
+    </div>
     <label class="fname" for="shName">檔案名稱<span><input class="txt" id="shName" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" maxlength="80"><b id="shExt">.pdf</b></span></label>
+    <button class="btn primary" id="vcGo" type="button" hidden></button>
     <div class="grid2" id="shBtns"></div>
     <progress id="shBar" hidden></progress>
     <p class="note" id="shNote" role="status"></p>
@@ -3116,8 +3137,9 @@ function drawMemo(e,col,opt){
 }
 /* 點圖面上的照片＝放大檢視；點錄音＝播放或停止 */
 const PLAY={id:null,au:null};
-function playVoice(id){ const stop=PLAY.id===id; if(PLAY.au){ PLAY.au.pause(); PLAY.au=null; } PLAY.id=null; requestRender(); if(stop) return; const go=u=>{ if(!u) return toast('錄音檔不在這台裝置上'); const a=new Audio(u); PLAY.id=id; PLAY.au=a; const end=()=>{ if(PLAY.au===a){ PLAY.id=PLAY.au=null; requestRender(); } }; a.onended=a.onerror=end; a.play().catch(()=>{ end(); toast('無法播放這段錄音'); }); requestRender(); };
+function playVoice(id){ const stop=PLAY.id===id; if(PLAY.au){ PLAY.au.pause(); PLAY.au=null; } PLAY.id=null; playUI(); if(stop) return; const go=u=>{ if(!u) return toast('錄音檔不在這台裝置上'); const a=new Audio(u); PLAY.id=id; PLAY.au=a; const end=()=>{ if(PLAY.au===a){ PLAY.id=PLAY.au=null; playUI(); } }; a.onended=a.onerror=end; a.play().catch(()=>{ end(); toast('無法播放這段錄音'); }); playUI(); };
   ATTURL.has(id)?go(ATTURL.get(id)):attURL(id).then(go); }
+const playUI=()=>{ requestRender(); vocPlay(); };
 function memoTap(sx,sy){ const L=doc.ents.filter(e=>e.type==='memo'&&visible(e)).reverse(); for(const e of L){ const c=memoChips(e).find(b=>sx>=b.x-3&&sx<=b.x+b.w+3&&sy>=b.y-6&&sy<=b.y+b.h+6); if(c){ playVoice(c.it.id); return true; } }
   for(const e of L){ const [x,y]=w2s(e.x,e.y); if(hyp(sx-x,sy-y+20)<20) return false; }   /* 圖釘本身優先用來選取 */
   for(const e of L){ const b=memoBoxes(e).find(b=>sx>=b.x&&sx<=b.x+b.w&&sy>=b.y&&sy<=b.y+b.h); if(b){ openPhoto(e.id,b.it); return true; } } return false; }
@@ -3212,7 +3234,9 @@ async function addPhotos(files){ const list=[...files]; if(!list.length||!MM) re
   toast(ok?`已加入 ${ok} 張照片`:'面板已關閉，照片沒有加入'); renderMemo(); }
 for(const q of ['#mmCam','#mmPic']) $(q).addEventListener('change',ev=>{ addPhotos(ev.target.files).finally(()=>{ ev.target.value=''; }); });
 /* 錄音 */
-async function recStart(){
+let RECW=false;
+async function recStart(){ if(RECW||REC) return; RECW=true; $('#mmRec').textContent='正在啟動麥克風…'; try{ await recStart0(); } finally{ RECW=false; if(!REC) recUI(); } }
+async function recStart0(){
   if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)||typeof MediaRecorder==='undefined') return toast('這台裝置的瀏覽器不支援錄音',4000);
   let st; try{ st=await navigator.mediaDevices.getUserMedia({audio:true}); }
   catch(err){ return toast(err&&err.name==='NotFoundError'?'找不到麥克風':'沒有麥克風權限，請到系統設定允許「掌上製圖」使用麥克風',6000); }
@@ -3242,12 +3266,12 @@ function openMemos(){ if($('#dMenu').open) $('#dMenu').close(); const box=$('#ms
     B('開啟',()=>{ $('#dMemos').close(); openMemo(e.id); }); box.appendChild(row); }
   const m=MS(); $('#msPhoto').value=m.photo; $('#msVoice').value=m.voice; $('#msQ').value=String(m.q); $('#msPdf').hidden=!L.length; $('#dMemos').showModal(); prePdf(); }
 $('#msPhoto').addEventListener('change',e=>setMS({photo:e.target.value})); $('#msVoice').addEventListener('change',e=>setMS({voice:e.target.value})); $('#msQ').addEventListener('change',e=>setMS({q:+e.target.value}));
-$('#msPdf').addEventListener('click',()=>{ $('#dMemos').close(); const L=memosOut(); if(!L.length) return toast('備忘所在的圖層已關閉，請先開啟圖層'); openShare((onp,job)=>memoPdf(L,docName()+'-現場備忘.pdf',onp,job),`${L.length} 則備忘，每則都有圖面、位置與照片`,docName()+'-現場備忘.pdf'); });
+$('#msPdf').addEventListener('click',()=>{ $('#dMemos').close(); const L=memosOut(); if(!L.length) return toast('備忘所在的圖層已關閉，請先開啟圖層'); openShare((onp,job)=>memoPdf(L,docName()+'-現場備忘.pdf',onp,job),`${L.length} 則備忘，每則都有圖面、位置與照片`,docName()+'-現場備忘.pdf',L); });
 $('#mMemos').addEventListener('click',openMemos);
 
 /* ---------- 分享與存檔 ---------- */
 const docName=()=>String(doc.name||'圖面').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,80)||'圖面';
-const MIME={pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',dxf:'application/dxf',json:'application/json'};
+const MIME={pdf:'application/pdf',png:'image/png',jpg:'image/jpeg',dxf:'application/dxf',json:'application/json',zip:'application/zip'};
 const extOf=n=>(/\.([a-z0-9]+)$/i.exec(n||'')||[])[1]?.toLowerCase()||'';
 /* 把整張圖或目前畫面畫到離屏畫布（白底、淺色主題）；分段進行，大圖也不會凍結畫面 */
 const PRINT={canvas:'#ffffff',ink:'#111820',grid:'#fff',grid2:'#fff',accent:'#c4661a',snap:'#0b8796',sel:'#2c63d1',x:'#c84a4a',y:'#3a9152',panel:'#ffffff',muted:'#5a6873'};
@@ -3344,15 +3368,36 @@ async function memoSheet(e,P,lay,X,span,full){
   if(P.length){ fr(full,'圖面位置（虛線框＝局部放大範圍）',0,Y0,PGC,HH); fr(zc,'局部放大',0,Y0+HH+16,PGC,HH);
     lay.forEach((q,i)=>{ if(q.p) box1(`照片 ${i+1}`+(i===3&&P.length>4?`（其餘 ${P.length-4} 張見後頁）`:''),q.x,q.y,q.w,q.h); else T(`照片 ${i+1}：檔案不在這台裝置上`,q.x,q.y+30,'600 30px','#c84a4a',q.w); }); }
   else { fr(full,'圖面位置（虛線框＝局部放大範圍）',0,Y0,PGC,PGH-Y0-90); fr(zc,'局部放大',RX,Y0,PGC,PGH-Y0-90); }
-  if(vo.length) T(`錄音 ${vo.length} 段（${vo.map(v=>mmss(v.dur||0)).join('、')}），請另外分享錄音檔或專案檔`,RX,PGH-20,'500 28px','#5a6873',PGC);
+  if(vo.length) T(`錄音 ${vo.length} 段（${vo.map(v=>mmss(v.dur||0)).join('、')}），錄音檔案另以壓縮檔傳送`,RX,PGH-20,'500 28px','#5a6873',PGC);
   zc.width=1; return jpgOf(c);
 }
 async function memoPdf(L,name,onp,job){ const w=pdfWriter(); await memoPages(L,{out:w,onp,job}); STOP(job); return new File([w.done()],name,{type:MIME.pdf}); }
 /* 開啟備忘清單時先在背景準備；關閉清單就停，已完成的頁面留在暫存 */
 let PRE=null; function prePdf(){ if(PRE) PRE.stop=true; const job=PRE={stop:false}; setTimeout(()=>{ const L=memosOut(); if(!job.stop&&L.length) memoPages(L,{job}).catch(()=>{}); },500); }
 $('#dMemos').addEventListener('close',()=>{ if(PRE) PRE.stop=true; });
+/* ZIP 產生器：錄音本身已壓縮過，直接存入；檔名用 UTF-8，中文不會變亂碼 */
+const CRCT=(()=>{ const t=new Uint32Array(256); for(let i=0;i<256;i++){ let c=i; for(let k=0;k<8;k++) c=c&1?0xEDB88320^(c>>>1):c>>>1; t[i]=c>>>0; } return t; })();
+const crc32=u=>{ let c=0xFFFFFFFF; for(let i=0;i<u.length;i++) c=CRCT[(c^u[i])&255]^(c>>>8); return (c^0xFFFFFFFF)>>>0; };
+function zipWriter(){
+  const parts=[], dir=[]; let off=0, dl=0;
+  return { add(name,u,time){ const nb=new TextEncoder().encode(name), d=new Date(time||Date.now()), dt=d.getHours()<<11|d.getMinutes()<<5|d.getSeconds()>>1, dd=(Math.max(1980,d.getFullYear())-1980)<<9|(d.getMonth()+1)<<5|d.getDate(), crc=crc32(u);
+      const com=(v,o)=>{ v.setUint16(o,20,true); v.setUint16(o+2,0x800,true); v.setUint16(o+4,0,true); v.setUint16(o+6,dt,true); v.setUint16(o+8,dd,true); v.setUint32(o+10,crc,true); v.setUint32(o+14,u.length,true); v.setUint32(o+18,u.length,true); v.setUint16(o+22,nb.length,true); };
+      const h=new DataView(new ArrayBuffer(30)); h.setUint32(0,0x04034b50,true); com(h,4); const c=new DataView(new ArrayBuffer(46)); c.setUint32(0,0x02014b50,true); c.setUint16(4,20,true); com(c,6); c.setUint32(42,off,true);
+      parts.push(h.buffer,nb,new Blob([u])); dir.push(c.buffer,nb); off+=30+nb.length+u.length; dl+=46+nb.length; },
+    done(){ const n=dir.length/2, e=new DataView(new ArrayBuffer(22)); e.setUint32(0,0x06054b50,true); e.setUint16(8,n,true); e.setUint16(10,n,true); e.setUint32(12,dl,true); e.setUint32(16,off,true); return new Blob([...parts,...dir,e.buffer],{type:MIME.zip}); } };
+}
+const voicesOf=L=>L.reduce((n,e)=>n+memoOf(e,'voice').length,0);
+/* 把備忘的錄音打包成一個壓縮檔：檔名帶編號、位置與說明，並附上錄音清單 */
+async function voiceZip(L,name,onp,job,pick){
+  const z=zipWriter(), N=pick?pick.size:voicesOf(L), p2=n=>String(n).padStart(2,'0'), at=t=>{ const d=new Date(t); return `${d.getFullYear()}/${p2(d.getMonth()+1)}/${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`; }, T=[`${docName()}　現場備忘錄音清單`,`共 ${N} 段錄音`,'']; let i=0, ok=0;
+  for(const e of L){ const V=memoOf(e,'voice'); if(!V.some(it=>!pick||pick.has(it))) continue; T.push(`【備忘 ${memoLabel(e)}】`); for(const [n,v] of memoInfo(e)) T.push(`${n}：${v}`); T.push(`座標：X ${fmt(e.x)}　Y ${fmt(e.y)}`);
+    const tag=[memoLoc(e).map(q=>q[1]).join(' '),e.s].map(t=>cleanName(t).slice(0,20).trim()).filter(Boolean).join('_'); let j=0;
+    for(const it of V){ j++; if(pick&&!pick.has(it)) continue; STOP(job); if(onp) onp(i,N,`正在打包第 ${i+1}／${N} 段錄音…`,'正在整合成壓縮檔…'); await tickP(); i++; let a=null; try{ a=await attGet(it.id); }catch(_){} if(!a){ T.push(`錄音 ${j}：檔案不在這台裝置上`); continue; }
+      const fn=`備忘${p2(e.no||0)}_錄音${j}${tag?'_'+tag:''}${/mp4|m4a|aac/.test(a.mime)?'.m4a':/ogg/.test(a.mime)?'.ogg':'.webm'}`; z.add(fn,new Uint8Array(a.buf),it.t||e.t); ok++; T.push(`錄音 ${j}：${fn}（長度 ${mmss(it.dur||0)}，${at(it.t||e.t)}）`); } T.push(''); }
+  STOP(job); if(!ok) throw new Error('錄音檔案不在這台裝置上'); if(onp) onp(N,N,'','正在整合成壓縮檔…'); z.add('錄音清單.txt',new TextEncoder().encode('\ufeff'+T.join('\r\n'))); const f=new File([z.done()],name,{type:MIME.zip}); f._note=`${ok} 段錄音與錄音清單`+(ok<N?`（另有 ${N-ok} 段不在這台裝置上，沒有放入）`:''); return f;
+}
 async function buildFile(fmtk,area,onp,job){
-  const n=docName();
+  const n=docName(); if(fmtk==='zip') return voiceZip(memosOut(),n+'-現場錄音.zip',onp,job,VOC&&VOC.pick);
   if(fmtk==='png') return new File([await toBlobP(await drawingCanvas(area,3000),'image/png')],n+'.png',{type:MIME.png});
   if(fmtk==='pdf'){ const w=pdfWriter(), L=memosOut(), k='A'+hashStr(JSON.stringify([drawSig(),L,settings.memo||0,area==='view'?[view.x,view.y,view.z,W,H]:0])); let p=await tmpGet(k); if(!p){ p=await jpgOf(await drawingCanvas(area,4000)); await tmpPut(k,p); } STOP(job);
     w.page({w:p.w,h:p.h,a3:true,imgs:[Object.assign({x:0,y:0,dw:p.w,dh:p.h},p)]}); if(L.length) await memoPages(L,{out:w,onp,job}); STOP(job); return new File([w.done()],n+'.pdf',{type:MIME.pdf}); }
@@ -3378,12 +3423,26 @@ async function shareFile(file,target){
   await saveFile(file); toast('這個瀏覽器不能直接分享，已改為下載檔案',5000); return true;
 }
 /* 分享：先整合好檔案才開放按鈕，按下就能立刻送出；準備好的檔案在關閉視窗前可重複使用 */
-let SHJOB=null, SHGET=null, SHTXT='';
+let SHJOB=null, SHGET=null, SHTXT='', SHZIP=null, SHPDF=null;
+const shPart=()=>SHZIP&&document.querySelector('input[name=shp]:checked').value==='zip'?'zip':'x';
+/* 在「備忘 PDF」與「錄音壓縮檔」之間切換：停掉進行中的工作，改準備選到的檔案；PDF 改過名稱時，錄音檔沿用 */
+$('#shPart').addEventListener('change',()=>{ if(!SHZIP) return; if(SHJOB) SHJOB.stop=true; SHJOB=null; READY=null; const was=cleanName($('#shName').value.replace(/\.(pdf|zip)$/i,'')), z=shPart()==='zip', cus=was&&was!==SHDEF; if(cus) SHNAMES.set(SHDEF,was); shNameSet(z?SHZIP.file:SHPDF.file); if(z&&cus&&!SHNAMES.has(SHDEF)) $('#shName').value=cleanName(was)+'-錄音'; SHTXT=z?'':SHPDF.text; vocMode(); if(!z) shPrep('x'); });
+/* 錄音勾選清單：預設全選，可試聽；按「確認並打包」才產生壓縮檔，之後若改變勾選就要重新確認 */
+let VOC=null;   /* {L:備忘, pick:勾選的錄音} */
+const vocZip=()=>SHGET?shPart()==='zip':document.querySelector('input[name=shf]:checked').value==='zip';
+function vocMode(){ const on=vocZip(); $('#shVoc').hidden=!on; if(!on){ if(PLAY.id) playVoice(PLAY.id); $('#vcGo').hidden=true; $('#shBtns').hidden=false; return; } vocDraw(); vocStale(); }
+function vocStale(){ if(SHJOB) SHJOB.stop=true; SHJOB=null; READY=null; const n=VOC.pick.size, N=voicesOf(VOC.L); shBusy(false,n?'請勾選要傳送的錄音，再按「確認並打包」。':'請至少勾選一段錄音。'); $('#shBtns').hidden=true; const g=$('#vcGo'); g.hidden=false; g.disabled=!n; g.textContent=n?`確認並打包（${n} 段）`:'確認並打包'; $('#vcCount').textContent=`選擇錄音（已選 ${n}／${N} 段）`; $('#vcAll').textContent=n===N?'全部取消':'全選'; }
+function vocDraw(){ const bx=$('#vcList'); bx.innerHTML=''; for(const e of VOC.L){ const V=memoOf(e,'voice'); if(!V.length) continue; const g=document.createElement('div'); g.className='vocg'; g.innerHTML=`<b>${esc(memoLabel(e))}</b>${memoLoc(e).length?`<small>${esc(memoLocStr(e))}</small>`:''}`;
+    V.forEach((it,j)=>{ const d=new Date(it.t||e.t), w=document.createElement('div'); w.className='vocr'; w.innerHTML=`<label><input type="checkbox"><span>錄音 ${j+1}・${mmss(it.dur||0)}<small style="color:var(--muted)">　${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}</small></span></label><button class="btn" type="button"></button>`;
+      const c=w.querySelector('input'), b=w.querySelector('button'); c.checked=VOC.pick.has(it); c.addEventListener('change',()=>{ if(c.checked) VOC.pick.add(it); else VOC.pick.delete(it); vocStale(); }); b.dataset.v=it.id; b.setAttribute('aria-label',`試聽 ${memoLabel(e)} 錄音 ${j+1}`); b.addEventListener('click',()=>playVoice(it.id)); g.appendChild(w); }); bx.appendChild(g); } vocPlay(); }
+function vocPlay(){ for(const b of document.querySelectorAll('#vcList button')) b.textContent=PLAY.id===b.dataset.v?'停止':'試聽'; }
+$('#vcAll').addEventListener('click',()=>{ const A=VOC.L.flatMap(e=>memoOf(e,'voice')); VOC.pick=new Set(VOC.pick.size===A.length?[]:A); vocDraw(); vocStale(); });
+$('#vcGo').addEventListener('click',async()=>{ if(SHJOB||!VOC.pick.size) return; if(PLAY.id) playVoice(PLAY.id); const g=$('#vcGo'); g.disabled=true; const f=await shPrep(SHGET?'zip':'zip|'+$('#shView').value); if(f&&READY===f){ g.hidden=true; $('#shBtns').hidden=false; } else if(!SHJOB) g.disabled=!VOC.pick.size; });
 const shBusy=(on,t)=>{ for(const b of $('#shBtns').children) b.disabled=on; const p=$('#shBar'); p.hidden=!on; if(on) p.removeAttribute('value'); $('#shNote').textContent=t; };
 async function shPrep(k){
   const job=SHJOB={stop:false}, live=()=>SHJOB===job&&!job.stop, t0=performance.now(); shBusy(true,'正在準備檔案…'); await new Promise(r=>setTimeout(r,30));
-  const onp=(i,n)=>{ if(!live()) return; const p=$('#shBar'); p.max=n+1; p.value=i+.3; $('#shNote').textContent=i<n?`正在整理第 ${i+1}／${n} 則備忘…`:'正在整合成 PDF…'; };
-  try{ const f=SHGET?await SHGET(onp,job):await buildFile(...k.split('|'),onp,job); if(!live()) return null; f._k=k; READY=f; SHJOB=null; if(SHGET&&!SHDEF) shNameSet(f.name); shBusy(false,`${SHTXT?SHTXT+'。':''}檔案已備妥（${mb(f.size)}）`); f._ms=performance.now()-t0; return f; }
+  const onp=(i,n,a,b)=>{ if(!live()) return; const p=$('#shBar'); p.max=n+1; p.value=i+.3; $('#shNote').textContent=i<n?a||`正在整理第 ${i+1}／${n} 則備忘…`:b||'正在整合成 PDF…'; };
+  try{ const get=SHZIP&&k==='zip'?SHZIP.get:SHGET, f=SHGET?await get(onp,job):await buildFile(...k.split('|'),onp,job); if(!live()) return null; f._k=k; READY=f; SHJOB=null; if(SHGET&&!SHDEF) shNameSet(f.name); shBusy(false,`${f._note||SHTXT?(f._note||SHTXT)+'。':''}檔案已備妥（${mb(f.size)}）${f.size>20971520?'。檔案較大，Email 可能無法寄送，建議用 LINE':''}`); f._ms=performance.now()-t0; return f; }
   catch(err){ if(live()){ SHJOB=null; shBusy(false,'無法準備檔案：'+(err&&err.message||err)); } return null; }
 }
 /* 檔案名稱：可自行修改，改名不必重做檔案；留白就用預設名稱。同一份內容改過的名稱，在 App 關閉前都會記得 */
@@ -3394,28 +3453,29 @@ function shNameSet(full){ const x=shExtOf(full); SHDEF=cleanName(full.slice(0,fu
 function shNamed(f){ const x=shExtOf(f.name); let n=$('#shName').value.trim(); if(x&&n.toLowerCase().endsWith(x.toLowerCase())) n=n.slice(0,-x.length); n=cleanName(n)||SHDEF; if(n===SHDEF) SHNAMES.delete(SHDEF); else SHNAMES.set(SHDEF,n); $('#shName').value=n; return new File([f],n+x,{type:f.type}); }
 $('#shName').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); e.target.blur(); } });
 async function doShare(kind){
-  if(SHJOB) return; const k=SHGET?'x':document.querySelector('input[name=shf]:checked').value+'|'+$('#shView').value;
+  if(SHJOB||vocZip()&&!READY) return; const k=SHGET?shPart():document.querySelector('input[name=shf]:checked').value+'|'+$('#shView').value;
   let f=READY&&READY._k===k?READY:null; if(!f){ READY=null; f=await shPrep(k); } if(!f) return;
   const job=SHJOB={stop:false}; try{ const nf=shNamed(f); if(kind==='save') await saveFile(nf); else if(!await shareFile(nf,kind)) $('#shNote').textContent='檔案已準備好，請再按一次「分享」。'; }
   catch(err){ $('#shNote').textContent='無法分享：'+(err&&err.message||err); }
   finally{ if(SHJOB===job) SHJOB=null; if(!job.stop) READY=f; }
 }
-$('#dShare').addEventListener('close',()=>{ if(SHJOB) SHJOB.stop=true; SHJOB=null; READY=null; });
-function openShare(get,name,file){
-  if($('#dMenu').open) $('#dMenu').close(); SHGET=typeof get==='function'?get:null; SHTXT=SHGET?name:''; READY=null; SHJOB=null; SHDEF=''; $('#shName').value=''; $('#shName').placeholder=''; $('#shExt').textContent=''; if(file) shNameSet(file); $('#shNote').textContent=SHTXT; $('#shBar').hidden=true;
+$('#dShare').addEventListener('close',()=>{ if(PLAY.id) playVoice(PLAY.id); if(SHJOB) SHJOB.stop=true; SHJOB=null; READY=null; });
+function openShare(get,name,file,vL){
+  if($('#dMenu').open) $('#dMenu').close(); SHGET=typeof get==='function'?get:null; SHTXT=SHGET?name:''; const nv=vL?voicesOf(vL):0; SHPDF={file,text:SHTXT}; { const L=vL||(SHGET?[]:memosOut()); VOC={L,pick:new Set(L.flatMap(e=>memoOf(e,'voice')))}; } SHZIP=nv?{file:file.replace(/\.pdf$/,'-錄音.zip'),get:(onp,job)=>voiceZip(vL,file.replace(/\.pdf$/,'-錄音.zip'),onp,job,VOC&&VOC.pick)}:null; $('#shPart').hidden=!nv; $('#shPart input').checked=true; $('#shPartNote').textContent=`共 ${nv} 段，可自行勾選後打包成一個檔案，另外傳送。`; READY=null; SHJOB=null; SHDEF=''; $('#shName').value=''; $('#shName').placeholder=''; $('#shExt').textContent=''; if(file) shNameSet(file); $('#shNote').textContent=SHTXT; $('#shBar').hidden=true;
   $('#shFmt').hidden=$('#shArea').hidden=!!SHGET; const np=memosOut().length;
+  const av=voicesOf(memosOut()); $('#shZipL').hidden=!av; $('#shZipNote').textContent=`共 ${av} 段現場錄音，可自行勾選後打包成一個檔案。`; if(!av&&document.querySelector('input[name=shf]:checked').value==='zip') document.querySelector('input[name=shf]').checked=true;
   $('#shPdfNote').textContent='對方不用裝 CAD 就能看。'+(np?`後面會附上 ${np} 則現場備忘（圖面、位置與照片）。`:''); shArea();
   const bx=$('#shBtns'); bx.innerHTML=''; const B=(t,k,c)=>{ const b=document.createElement('button'); b.className='btn '+(c||''); b.textContent=t; b.addEventListener('click',()=>doShare(k)); bx.appendChild(b); };
   if(NATIVE&&NATIVE.fileBegin){ B('LINE','line','primary'); B('Email','email','primary'); B('其他 App','any'); } else B('分享（LINE、郵件…）','any','primary');
-  B('儲存檔案','save'); if(!$('#dShare').open) $('#dShare').showModal(); if(SHGET) shPrep('x');
+  B('儲存檔案','save'); if(!$('#dShare').open) $('#dShare').showModal(); if(SHGET){ vocMode(); shPrep('x'); }
 }
 function shArea(){ const v=document.querySelector('input[name=shf]:checked').value; $('#shArea').hidden=!!SHGET||!['pdf','png'].includes(v);
-  if(!SHGET){ const old=SHDEF&&$('#shName').value.trim(); shNameSet(docName()+'.'+v); if(old) $('#shName').value=old; }
-  if(!SHGET) $('#shNote').textContent=(v==='dxf'||v==='json')&&XS.ents.length>XLIMIT?`底圖有 ${XS.ents.length.toLocaleString()} 個物件，超過手機能輸出的量，這個格式只包含你畫的物件與備忘。`:''; }
-$('#shFmt').addEventListener('change',shArea);
+  if(!SHGET){ const was=SHDEF&&$('#shName').value.trim(), cus=was&&was!==SHDEF; shNameSet(docName()+(v==='zip'?'-現場錄音':'')+'.'+v); if(cus) $('#shName').value=was; }
+  if(!SHGET) $('#shNote').textContent=(v==='dxf'||v==='json')&&XS.ents.length>XLIMIT?`底圖有 ${XS.ents.length.toLocaleString()} 個物件，超過手機能輸出的量，這個格式只包含你畫的物件與備忘。`:''; if(!SHGET) vocMode(); }
+$('#shFmt').addEventListener('change',()=>{ if(SHJOB) SHJOB.stop=true; SHJOB=null; READY=null; shBusy(false,''); shArea(); });
 $('#mShare').addEventListener('click',()=>openShare());
 function shareAtt(e,it){ openShare(async()=>{ const a=await attGet(it.id); if(!a) throw new Error('檔案不在這台裝置上'); return new File([a.buf],`${docName()}-備忘${e.no||''}`+(it.k==='photo'?'.jpg':/mp4/.test(a.mime)?'.m4a':'.webm'),{type:a.mime.split(';')[0]}); },it.k==='photo'?'分享這張照片':'分享這段錄音'); }
-function shareMemo(e){ if(!e) return; const v=memoHas(e,'voice'); openShare((onp,job)=>memoPdf([e],`${docName()}-備忘${e.no||''}.pdf`,onp,job),'內容：圖面、備忘位置與照片'+(v?'。錄音放不進 PDF，請用錄音旁的「分享錄音」另外傳送':''),`${docName()}-備忘${e.no||''}.pdf`); }
+function shareMemo(e){ if(!e) return; openShare((onp,job)=>memoPdf([e],`${docName()}-備忘${e.no||''}.pdf`,onp,job),'內容：圖面、備忘位置與照片',`${docName()}-備忘${e.no||''}.pdf`,[e]); }
 
 /* ---------- 雲端硬碟 ----------
    Google Drive／Dropbox／OneDrive：用使用者自己申請的「用戶端 ID」登入（公開識別碼，不需要也不要填密鑰）。
