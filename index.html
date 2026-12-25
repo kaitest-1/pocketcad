@@ -1919,7 +1919,10 @@ async function dwgToDoc(buf){
   let mod; try{ mod=await import(base+'/dwg.js'); }catch(_){ throw Object.assign(new Error('這個版本找不到 DWG 讀取元件，請用 App 版，或先轉成 DXF'),{name:'LoadError'}); }
   if(!mod.LibreDwgConverter) throw new Error('DWG 讀取元件版本不符');
   progress('正在載入 DWG 讀取元件…'); await tick();
-  let lib; try{ lib=await mod.LibreDwg.create(base); }catch(err){ throw Object.assign(new Error('DWG 讀取元件無法啟動（'+((err&&err.message)||err)+'）'),{name:'LoadError'}); }
+  let mem=null; const WA={instantiate:WebAssembly.instantiate,instantiateStreaming:WebAssembly.instantiateStreaming};   /* 啟動元件時順便取得它的記憶體，供快速讀取座標 */
+  for(const q in WA) if(WA[q]) WebAssembly[q]=async(...a)=>{ const o=await WA[q].apply(WebAssembly,a), x=(o.instance||o).exports; if(x&&x.memory) mem=x.memory; return o; };
+  const unhook=()=>{ for(const q in WA) if(WA[q]) WebAssembly[q]=WA[q]; };
+  let lib; try{ lib=await mod.LibreDwg.create(base); unhook(); }catch(err){ unhook(); throw Object.assign(new Error('DWG 讀取元件無法啟動（'+((err&&err.message)||err)+'）'),{name:'LoadError'}); }
   let W=lib.wasmInstance, p=0;
   const T=mod.Dwg_Object_Type, skip={}, blocks={}, layers=[];
   try{
@@ -1929,26 +1932,57 @@ async function dwgToDoc(buf){
     const conv=new mod.LibreDwgConverter(lib); const ec=conv.entityConverter; ec.clear();
     conv.orphanEntitiesByBlock=null; conv.ownerlessOrphanIndices=null; conv.orphanIndexDataPtr=p;
     try{ const cls=[]; conv.convertClasses(p,cls); ec.setClasses(cls); }catch(_){}
-    const n=W.dwg_get_num_objects(p), heads=[];
-    for(let i=0;i<n;i++){ const obj=W.dwg_get_object(p,i); if(!obj) continue; const tio=conv.safeObjectTio(obj); if(!tio) continue;
-      const ft=W.dwg_object_get_fixedtype(obj);
+    /* 元件預設會把每個物件的所有屬性（延伸資料、線型、控制碼…）都轉成 JS 物件，大圖約七成時間花在這裡。
+       這裡只取畫圖需要的圖層、顏色與可見性；直線、圓弧、圓的座標直接從元件記憶體讀出。
+       直接讀的內容會抽樣與元件的正式讀法比對，只要有一筆不同就整份改用正式讀法重做。 */
+    ec.getCommonAttrs=en=>({handle:0,layer:ec.getLayerName(en),colorIndex:lib.dwg_object_entity_get_color_object(en).index,isVisible:!lib.dwg_object_entity_get_invisible(en)});
+    const slowAttrs=ec.getCommonAttrs, n=W.dwg_get_num_objects(p), heads=[], entL=[];
+    const ENT=mod.Dwg_Object_Supertype.DWG_SUPERTYPE_ENTITY, NOP=new Set([T.DWG_TYPE_BLOCK,T.DWG_TYPE_ENDBLK,T.DWG_TYPE_SEQEND]), IGN=new Set([T.DWG_TYPE_POINT,T.DWG_TYPE_VIEWPORT,T.DWG_TYPE_ATTDEF]);
+    for(let i=0;i<n;i++){ const obj=W.dwg_get_object(p,i); if(!obj) continue;
+      if(W.dwg_object_get_supertype(obj)===ENT){ entL.push(obj); continue; }
+      const ft=W.dwg_object_get_fixedtype(obj); if(ft!==T.DWG_TYPE_LAYER&&ft!==T.DWG_TYPE_BLOCK_HEADER) continue;
+      const tio=conv.safeObjectTio(obj); if(!tio) continue;
       if(ft===T.DWG_TYPE_LAYER){ try{ const l=conv.convertLayer(tio,obj); layers.push({name:l.name,ci:l.colorIndex,off:!!l.off||(l.colorIndex<0),frozen:!!l.frozen,locked:lib.dwg_dynapi_entity_data(tio,'locked')===1}); ec.layers.set(l.handle,l.name);}catch(_){} }
-      else if(ft===T.DWG_TYPE_LTYPE){ try{ const lt=conv.convertLineType(tio,obj); ec.ltypes.set(lt.handle,lt.name);}catch(_){} }
-      else if(ft===T.DWG_TYPE_BLOCK_HEADER) heads.push([tio,obj]);
+      else heads.push([tio,obj]);
     }
+    /* 各圖塊擁有的物件；不在鏈結上的物件再依「擁有者」歸到所屬圖塊，找不到擁有者的放模型空間 */
+    const lists=new Map(), claimed=new Set(), byTio=new Map(), orph=new Map(), lost=[];
+    for(const [tio,obj] of heads){ byTio.set(tio,obj); const L=[]; let c=W.get_first_owned_entity(obj), own=true;
+      while(c&&L.length<=entL.length){ L.push(c); if(claimed.has(c)) own=false; if(own) claimed.add(c); c=W.get_next_owned_entity(obj,c); } lists.set(obj,L); }
+    for(const o of entL) if(!claimed.has(o)){ const e=W.dwg_object_to_entity_tio(o), ow=e?W.dwg_entity_owner(e):0, b=ow&&byTio.get(ow)||0; if(b){ const L=orph.get(b); if(L) L.push(o); else orph.set(b,[o]); } else lost.push(o); }
+    /* 元件記憶體的欄位位置（隨附元件版本固定，執行時仍會核對） */
+    let I32=null, F64=null, U16=null; const view=()=>{ const b=mem.buffer; I32=new Int32Array(b); F64=new Float64Array(b); U16=new Uint16Array(b); };
+    let fast=!!mem, bad=false; const lyr=new Map(), seen={};
+    const layerFast=en=>{ const q=I32[(en+164)>>2]; let v=lyr.get(q); if(v===undefined){ v=ec.getLayerName(en); lyr.set(q,v); if(!I32.length) view(); } return v; };
+    const attrsFast=en=>{ if(!I32.length) view(); const ci=U16[(en+48)>>1]<<16>>16, vis=!U16[(en+104)>>1]; return {handle:0,layer:layerFast(en),colorIndex:ci,isVisible:vis}; };
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    ec.getCommonAttrs=en=>{ if(!fast) return slowAttrs(en); const a=attrsFast(en), k=seen.at=(seen.at||0)+1; if(k<=64||k%512===0){ const b=slowAttrs(en); if(!same(a,b)){ fast=false; bad=true; } return b; } return a; };
+    const geom=(t,ty)=>{ const f=t>>3; if(ty==='l') return {type:'line',x1:F64[f+1],y1:F64[f+2],x2:F64[f+4],y2:F64[f+5]}; if(ty==='c') return {type:'circle',cx:F64[f+1],cy:F64[f+2],r:F64[f+4]}; return {type:'arc',cx:F64[f+1],cy:F64[f+2],r:F64[f+4],a1:F64[f+9],a2:F64[f+10]}; };
+    /* 回傳 undefined＝元件不轉換的項目，null＝有轉換但不畫 */
+    const lean=obj=>{ const ft=W.dwg_object_get_fixedtype(obj); if(NOP.has(ft)) return undefined; if(IGN.has(ft)) return null;
+      const ty=ft===T.DWG_TYPE_LINE?'l':ft===T.DWG_TYPE_ARC?'a':ft===T.DWG_TYPE_CIRCLE?'c':'';
+      if(!ty||!fast){ const e=ec.convert(obj); return e?dwgLean(e,skip):undefined; }
+      if(!I32.length) view(); const en=I32[(obj+32)>>2], t=en?I32[(en+4)>>2]:0; if(!en||!t) return undefined;
+      const a=attrsFast(en), it=a.isVisible?{ln:a.layer||'0',ci:a.colorIndex,neg:ty!=='l'&&F64[(t>>3)+8]<0,o:geom(t,ty)}:null, k=seen[ty]=(seen[ty]||0)+1;
+      if(k<=64||k%512===0){ const e=ec.convert(obj), b=e?dwgLean(e,skip):undefined; if(!same(it,b)){ fast=false; bad=true; } return b; } return it; };
+    for(let run=0;run<2;run++){ for(const q in blocks) delete blocks[q]; for(const q in skip) delete skip[q]; if(fast) view(); bad=false;
     let k=0, t0=performance.now();
     for(const [tio,obj] of heads){
-      let nm=''; try{ const bk=W.dwg_entity_block_header_get_block(tio); nm=bk&&bk.name||''; }catch(_){}
+      let nm=''; try{ const bk=lib.dwg_entity_block_header_get_block(tio); nm=bk&&bk.name||''; }catch(_){}
       if(/^\*Paper_Space/i.test(nm)) continue;
-      let br; try{ br=conv.convertBlockRecord(tio,obj); }catch(_){ continue; }
-      const items=[]; for(const e of br.entities){ const it=dwgLean(e,skip); if(it) items.push(it); }
-      blocks[br.name]={name:br.name,base:pxy(br.basePoint),flags:br.flags||0,items};
-      br.entities.length=0;
+      let name, base, flags; const items=[]; let got=0; const put=o=>{ const it=lean(o); if(it!==undefined) got++; if(it) items.push(it); };
+      try{ name=nm||conv.getCommonTableEntryAttrs(tio,obj).name; flags=lib.dwg_dynapi_entity_data(tio,'flag'); base=lib.dwg_dynapi_entity_data(tio,'base_pt');
+        const L=lists.get(obj), done=new Set(); for(const o of L) put(o);
+        if(!got){ const ep=lib.dwg_dynapi_entity_data(tio,'entities'), no=lib.dwg_dynapi_entity_data(tio,'num_owned'); if(ep) for(const ref of lib.dwg_ptr_to_object_ref_ptr_array(ep,no).slice(0,no)){ const o=lib.dwg_ref_get_object(ref); if(o){ done.add(o); put(o); } } }
+        const ex=(orph.get(obj)||[]).concat(/^\*Model_Space$/i.test(name)?lost:[]); for(const o of ex) if(!done.has(o)) put(o);
+      }catch(_){ continue; }
+      blocks[name]={name,base:pxy(base),flags:flags||0,items};
       if(++k%50===0&&performance.now()-t0>300){ progress(`正在轉換圖塊 ${k}/${heads.length}…`); await tick(); t0=performance.now(); }
     }
+    if(!bad) break; }
   }finally{
     try{ if(p) lib.dwg_free(p); }catch(_){}
-    lib=null; W=null;   /* 放掉元件：wasm 記憶體在沒有引用後由瀏覽器回收 */
+    lib=null; W=null; mem=null;   /* 放掉元件：wasm 記憶體在沒有引用後由瀏覽器回收 */
   }
   progress('正在建立圖面…'); await tick();
   return leanToDoc(blocks,layers,skip);
@@ -2143,7 +2177,8 @@ async function parseAny(name,buf){
     catch(err){ if(!err.internal) throw err; console.warn('背景執行緒無法使用，改在主畫面讀取：',err.message); }
   }
   let r;
-  if(pay){ if(key){ try{ await cachePut(key,name,pay,performance.now()-t0); }catch(_){} } progress('正在建立圖面…'); await tick(); r=fromPayload(pay); }
+  if(pay){ if(key){ const keep={...pay,meta:JSON.parse(JSON.stringify(pay.meta))}, ms=performance.now()-t0; setTimeout(()=>cachePut(key,name,keep,ms).catch(()=>{}),900); }   /* 先顯示圖面，稍後才存入資料庫 */
+    progress('正在建立圖面…'); await tick(); r=fromPayload(pay); }
   else { r=await parseFile(name,buf); how='main';
     if(key){ try{ await cachePut(key,name,toPayload(r),performance.now()-t0); }catch(_){} } }
   r.ms=performance.now()-t0; r.how=how; LASTLOAD={name,ms:r.ms,how}; return r;
